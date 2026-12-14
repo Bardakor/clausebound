@@ -162,10 +162,22 @@ function Corrections({
         </label>
       ))}
       {doubtful && (
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="lines_checked" className="mt-1 accent-ink" />I compared the items
-          with the invoice and they are right
-        </label>
+        <div className="space-y-3 border-t border-line pt-3 text-sm">
+          <ul aria-label="Items as read" className="space-y-1">
+            {result.extraction?.items.map((item, i) => (
+              <li key={i} className="flex justify-between gap-4">
+                <span>
+                  {item.description} <span className="text-print-soft">× {item.quantity}</span>
+                </span>
+                <span>{euros(item.amount_cents)}</span>
+              </li>
+            ))}
+          </ul>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" name="lines_checked" className="mt-1 accent-ink" />I compared these items
+            with the invoice and they are right
+          </label>
+        </div>
       )}
       {problem && (
         <p role="alert" className="text-sm text-stop">

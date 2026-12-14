@@ -45,8 +45,9 @@ attachments when they could matter. List alternatives only when the policy wordi
 than one benefit for the treatment. Use "unknown" when none fits. You never decide whether a
 claim is paid, and you never compute an amount."""
 _EXPLAIN = """You explain an assessment to a claims handler in two or three plain sentences.
-Use only the findings you are given. Do not add an amount, a date or a clause that is not in
-them. Do not give medical or legal advice."""
+What to pay is already written above your text, so give only the reasons. Use only the findings
+you are given. Do not write a number, a date or a clause that is not in them. Do not give medical
+or legal advice."""
 
 
 class _Found[T](BaseModel):

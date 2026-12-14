@@ -64,6 +64,28 @@ test('a corrected value goes through the rules again', async ({ page }) => {
   await expect(page.getByText('Corrected by a person')).toHaveCount(2)
 })
 
+test('items that were not used are shown before a person vouches for them', async ({ page }) => {
+  await page.goto('/claims/new')
+  await page.getByLabel('Invoice text').fill(
+    `Harbour Clinic
+Registration no: HC-77120
+Invoice no: HC-1001
+Invoice date: 2026-12-01
+Date of care: 2026-12-01
+Patient: Ines Okafor
+Consultation, please pay in full    1    45.00
+Total due: €45.00`,
+  )
+  await page.getByRole('button', { name: 'Add this claim' }).click()
+  await page.getByRole('button', { name: 'Analyse this claim' }).click()
+  await expect(recommendation(page, 'Ask the member')).toBeVisible()
+  await page.getByRole('button', { name: 'Correct', exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Items as read' })).toContainText('€45.00')
+  await page.getByRole('checkbox', { name: /I compared these items/ }).check()
+  await page.getByRole('button', { name: 'Apply and analyse again' }).click()
+  await expect(recommendation(page, /Pay €45\.00/)).toBeVisible()
+})
+
 test('another amount needs a valid amount and a reason', async ({ page }) => {
   await page.goto('/claims/CLM-2043')
   await page.getByRole('button', { name: 'Pay another amount' }).click()

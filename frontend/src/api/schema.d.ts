@@ -392,6 +392,8 @@ export interface components {
         /**
          * Corrections
          * @description Values a person has set. They replace what was read and are never re-checked by a model.
+         *
+         *     What is said about items is about the items of the last reading, the ones the person saw.
          */
         Corrections: {
             /** @default {} */

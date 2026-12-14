@@ -14,6 +14,7 @@ from clausebound.domain.types import (
     Outcome,
     Policy,
     ReviewReason,
+    Storable,
 )
 
 ClaimStatus = Literal["new", "ready", "review", "waiting", "paid", "refused"]
@@ -90,13 +91,13 @@ class ClaimDetail(ClaimSummary):
     history: list[HistoryEvent]
 
 
-class NewClaim(BaseModel):
+class NewClaim(Storable):
     member_id: str = Field(max_length=20)
     invoice_text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=20, max_length=20_000)]
     has_prescription: bool = False
 
 
-class NewDecision(BaseModel):
+class NewDecision(Storable):
     run_id: UUID
     action: Action
     amount_cents: Cents | None = None
@@ -131,11 +132,11 @@ class ReasonCount(BaseModel):
 class Overview(BaseModel):
     to_analyse: int
     ready: int
-    ready_cents: Cents
+    ready_cents: int
     review: int
     waiting: int
     decided: int
-    paid_cents: Cents
+    paid_cents: int
     followed: int = Field(description="Decisions that kept the recommendation")
     review_reasons: list[ReasonCount]
     next_claims: list[ClaimSummary]

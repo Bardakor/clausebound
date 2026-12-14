@@ -130,6 +130,10 @@ class TestDocument:
         assert result.payable_cents == 0
         assert result.findings[0].fields == (field,)
 
+    def test_a_blank_field_is_a_missing_field(self) -> None:
+        result = assess(facts(line(Category.CONSULTATION, 4500), invoice={"provider_registration": "  "}))
+        assert result.findings[0].fields == ("provider_registration",)
+
     def test_an_invoice_without_lines_asks_for_information(self) -> None:
         assert assess(facts(invoice={"total_cents": 100})).outcome is Outcome.REQUEST_INFORMATION
 
@@ -175,6 +179,19 @@ class TestEligibility:
         result = assess(facts(line(Category.CONSULTATION, 4500), member=member))
         assert (result.outcome is Outcome.APPROVE) is accepted
 
+    def test_care_before_the_policy_version_started_is_refused(self) -> None:
+        """No version is known for that date, so its limits cannot be borrowed from a later one."""
+        before = ESSENTIAL.effective_from - timedelta(days=1)
+        result = assess(facts(line(Category.CONSULTATION, 4500), invoice={"service_date": before}))
+        assert failed(result) == ["coverage.active"]
+        assert result.outcome is Outcome.REJECT
+
+    @pytest.mark.parametrize("written", ["reg-100", "REG 100", "REG100", "Reg.100"])
+    def test_a_duplicate_is_found_however_the_registration_is_written(self, written: str) -> None:
+        earlier = paid(Category.CONSULTATION, 4500).model_copy(update={"provider_registration": written})
+        result = assess(facts(line(Category.CONSULTATION, 4500), ledger=(earlier,)))
+        assert failed(result) == ["claim.duplicate"]
+
     def test_duplicate_needs_provider_date_and_amount_to_match(self) -> None:
         entry = LedgerEntry(
             claim_reference="CLM-9",
@@ -218,6 +235,28 @@ class TestReview:
             (Category.PHYSIOTHERAPY, 4000),
             (Category.OSTEOPATHY, 3000),
         ]
+
+    def test_a_reading_that_would_be_refused_is_not_offered_as_paid(self) -> None:
+        member = Member(id="m", name="Test", policy_code="ESS", cover_start=CARE - timedelta(days=30))
+        item = line(Category.DENTAL_CARE, 100_000, 1, Category.DENTAL_PROSTHETICS)
+        care, prosthetics = assess(facts(item, member=member)).readings
+        assert care.payable_cents == 60_000
+        assert prosthetics.payable_cents == 0
+        assert "covered from" in prosthetics.calculation
+
+    def test_a_reading_is_about_one_item_and_leaves_other_unclear_items_out(self) -> None:
+        result = assess(
+            facts(
+                line(Category.PHYSIOTHERAPY, 6000, 1, Category.OSTEOPATHY),
+                line(Category.DENTAL_CARE, 10_000, 1, Category.DENTAL_PROSTHETICS),
+                line(Category.CONSULTATION, 4500),
+            )
+        )
+        assert [(r.category, r.payable_cents) for r in result.readings] == [
+            (Category.PHYSIOTHERAPY, 4000 + 4500),
+            (Category.OSTEOPATHY, 3000 + 4500),
+        ]
+        assert "dental_care" in result.readings[0].calculation
 
     def test_an_unrecognised_treatment_goes_to_a_person_not_to_a_refusal(self) -> None:
         assert assess(facts(line(Category.UNKNOWN, 6000))).outcome is Outcome.ESCALATE

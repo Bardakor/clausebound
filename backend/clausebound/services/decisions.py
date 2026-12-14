@@ -13,8 +13,9 @@ from clausebound.domain.policy import get_policy
 from clausebound.domain.rules import Facts, assess, euros
 from clausebound.domain.samples import members
 from clausebound.domain.types import Category, Invoice, LedgerEntry, Outcome
-from clausebound.services.claims import get_claim, past_payments
+from clausebound.services.claims import get_claim, latest_completed, past_payments
 from clausebound.services.errors import ServiceError
+from clausebound.services.runs import ensure_idle
 
 Action = Literal["accept", "amend", "refuse"]
 
@@ -35,13 +36,15 @@ async def decide(
         if same and (action != "amend" or claim.decision.amount_cents == amount_cents):
             return claim  # The same request sent twice, for example after a lost connection.
         raise ServiceError(409, "already_decided", "This claim has already been decided.")
+    now = datetime.now(UTC)
+    await ensure_idle(session, claim, now)
 
     # Two claims from one member share yearly limits, so they are signed one at a time.
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"{workspace_id}:{claim.member_id}", 0)))
     )
     ledger = await past_payments(session, workspace_id, claim.member_id)
-    run = _latest_completed(claim)
+    run = latest_completed(claim)
     if run is None or run.id != run_id:
         raise ServiceError(409, "recommendation_stale", "A newer analysis exists. Read it before signing.")
     record(
@@ -52,7 +55,7 @@ async def decide(
         action=action,
         amount_cents=amount_cents,
         reason=reason,
-        at=datetime.now(UTC),
+        at=now,
     )
     await session.commit()
     return claim
@@ -85,9 +88,9 @@ def record(
 def _settle(result: Result, action: Action, amount_cents: int | None, reason: str) -> tuple[int, str]:
     assert result.assessment is not None  # noqa: S101 - checked by record
     outcome, billed = result.assessment.outcome, result.assessment.billed_cents
+    if action != "refuse" and outcome is Outcome.ESCALATE:
+        raise ServiceError(422, "benefit_not_chosen", "Choose which benefit applies first.")
     if action == "accept":
-        if outcome is Outcome.ESCALATE:
-            raise ServiceError(422, "benefit_not_chosen", "Choose which benefit applies first.")
         if outcome is Outcome.REQUEST_INFORMATION:
             return 0, "waiting"
         return result.assessment.payable_cents, "refused" if outcome is Outcome.REJECT else "paid"
@@ -126,18 +129,28 @@ def _check_still_true(claim: Claim, result: Result, ledger: tuple[LedgerEntry, .
 
 
 def _payments(claim: Claim, result: Result, invoice: Invoice, paid: int) -> list[Payment]:
-    """One row per benefit, filled in invoice order so that the rows add up to `paid`."""
+    """One row per benefit, adding up to `paid`.
+
+    The money goes to what the rules recommended, then to the rest of the covered items, then to
+    excluded ones. So a person who changes the amount never hides spending from a yearly limit.
+    """
     if not paid or invoice.service_date is None or invoice.provider_registration is None:
         return []
     assert result.assessment is not None  # noqa: S101
+    policy = get_policy(result.assessment.policy_id)
     recommended = {r.index: r.payable_cents for r in result.assessment.lines}
-    follows_recommendation = paid == result.assessment.payable_cents
-    by_category: dict[Category, int] = {}
+    billed = [line.amount_cents for line in invoice.lines]
+    covered = [line.amount_cents if policy.benefit(line.category) else 0 for line in invoice.lines]
+    shares = [0] * len(billed)
     left = paid
-    for index, line in enumerate(invoice.lines):
-        share = recommended.get(index, 0) if follows_recommendation else min(left, line.amount_cents)
+    for ceilings in ([recommended.get(i, 0) for i in range(len(billed))], covered, billed):
+        for index, ceiling in enumerate(ceilings):
+            share = min(left, max(ceiling - shares[index], 0))
+            shares[index] += share
+            left -= share
+    by_category: dict[Category, int] = {}
+    for line, share in zip(invoice.lines, shares, strict=True):
         by_category[line.category] = by_category.get(line.category, 0) + share
-        left -= share
     return [
         Payment(
             claim_id=claim.id,
@@ -153,7 +166,3 @@ def _payments(claim: Claim, result: Result, invoice: Invoice, paid: int) -> list
         for category, amount in by_category.items()
         if amount
     ]
-
-
-def _latest_completed(claim: Claim) -> Run | None:
-    return next((r for r in reversed(claim.runs) if r.status == "completed"), None)

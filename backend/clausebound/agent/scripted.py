@@ -38,10 +38,10 @@ _LABELS = {
     "total_cents": r"(?:total(?: due| paid)?|amount paid)",
 }
 _LABELLED = {
-    field: re.compile(rf"^\s*{label}\.?\s*:?\s+(?P<value>\S.*)$", re.IGNORECASE)
+    field: re.compile(rf"{label}\.?\s*:?\s+(?P<value>\S.*)", re.IGNORECASE)
     for field, label in _LABELS.items()
 }
-_ITEM = re.compile(r"^\s*(?P<what>\S.*?)\s{2,}(?P<qty>\d{1,3})\s{2,}\S*\d\.\d{2}\s*$")
+_COLUMNS = re.compile(r"\s{2,}")
 
 # First match wins, so the specific treatments come before the general ones.
 _KEYWORDS: list[tuple[str, tuple[Category, ...]]] = [
@@ -66,10 +66,10 @@ class ScriptedProvider:
         values: dict[str, object] = {}
         evidence: dict[str, Evidence] = {}
         items: list[LineItem] = []
-        for number, line in enumerate(document.splitlines(), start=1):
-            if not line.strip():
+        for number, line in enumerate(map(str.strip, document.splitlines()), start=1):
+            if not line:
                 continue
-            passage = Evidence(line=number, quote=line.strip()[:300])
+            passage = Evidence(line=number, quote=line[:300])
             field, value = _labelled_value(line)
             if field and value is not None and field not in values:
                 values[field], evidence[field] = value, passage
@@ -77,7 +77,7 @@ class ScriptedProvider:
                 evidence[f"lines.{len(items)}"] = passage
                 items.append(item)
             elif number == 1 and field is None:
-                values["provider_name"], evidence["provider_name"] = line.strip(), passage
+                values["provider_name"], evidence["provider_name"] = line, passage
         header = InvoiceHeader.model_validate(values)
         return Reply(value=Extraction(header=header, items=tuple(items), evidence=evidence))
 
@@ -100,7 +100,7 @@ class ScriptedProvider:
         )
 
     async def explain(self, assessment: Assessment, clauses: tuple[Clause, ...]) -> Reply[Explanation]:
-        return Reply(value=plain_explanation(assessment))
+        return Reply(value=plain_reasons(assessment))
 
 
 class UnavailableProvider(ScriptedProvider):
@@ -112,9 +112,16 @@ class UnavailableProvider(ScriptedProvider):
         raise ProviderUnavailableError("503 Service Unavailable (simulated)")
 
 
-def plain_explanation(assessment: Assessment) -> Explanation:
-    """A summary built only from the findings. Also the fallback when a model's text fails."""
-    opening = {
+def plain_reasons(assessment: Assessment) -> Explanation:
+    """Reasons copied from the findings. Also the fallback when a model's text fails."""
+    decisive = [f.summary for f in assessment.findings if f.status in ("fail", "attention")]
+    reasons = decisive or ["Every check passed and no limit was reached."]
+    return Explanation(text=" ".join(reasons)[:700], clauses=assessment.clauses)
+
+
+def recommendation(assessment: Assessment) -> str:
+    """The sentence that says what to do. It is never written by a model."""
+    return {
         Outcome.APPROVE: f"Reimburse {euros(assessment.payable_cents)}.",
         Outcome.APPROVE_PARTIAL: (
             f"Reimburse {euros(assessment.payable_cents)} of the {euros(assessment.billed_cents)} billed."
@@ -123,9 +130,6 @@ def plain_explanation(assessment: Assessment) -> Explanation:
         Outcome.REQUEST_INFORMATION: "Ask the member for a corrected or complete document.",
         Outcome.ESCALATE: "A person has to decide which benefit applies.",
     }[assessment.outcome]
-    decisive = [f.summary for f in assessment.findings if f.status in ("fail", "attention")]
-    reasons = decisive or ["Every check passed and no limit was reached."]
-    return Explanation(text=" ".join([opening, *reasons])[:700], clauses=assessment.clauses)
 
 
 def _labelled_value(line: str) -> tuple[str | None, object]:
@@ -141,11 +145,14 @@ def _labelled_value(line: str) -> tuple[str | None, object]:
 
 
 def _item(line: str) -> LineItem | None:
-    match = _ITEM.match(line)
-    amounts = amounts_in(line)
-    if not match or not amounts or int(match["qty"]) < 1:
+    columns = _COLUMNS.split(line)
+    if len(columns) < 3:
         return None
-    return LineItem(description=match["what"][:200], quantity=int(match["qty"]), amount_cents=amounts[-1])
+    *what, quantity, last = columns
+    amounts = amounts_in(last)
+    if not re.fullmatch(r"[1-9]\d{0,2}", quantity) or not amounts:
+        return None
+    return LineItem(description=" ".join(what)[:200], quantity=int(quantity), amount_cents=amounts[-1])
 
 
 def _match(description: str) -> tuple[Category, ...]:

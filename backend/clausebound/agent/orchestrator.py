@@ -9,7 +9,8 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import date
-from typing import Any, Literal
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
@@ -25,8 +26,8 @@ from clausebound.agent.provider import (
     Usage,
     UseTool,
 )
-from clausebound.agent.scripted import plain_explanation
-from clausebound.domain.documents import amounts_in, find_instructions, unverified_fields
+from clausebound.agent.scripted import plain_reasons, recommendation
+from clausebound.domain.documents import find_instructions, numbers_in, unverified_fields
 from clausebound.domain.policy import (
     PolicyNotFoundError,
     categories_named_by,
@@ -35,6 +36,7 @@ from clausebound.domain.policy import (
 )
 from clausebound.domain.rules import Facts, assess, day, euros
 from clausebound.domain.types import (
+    MAX_ITEMS,
     Assessment,
     Category,
     Extraction,
@@ -83,13 +85,17 @@ class ClaimFile(Frozen):
     invoice_text: str
     attachments: tuple[str, ...]
     ledger: tuple[LedgerEntry, ...]
+    seen: Extraction | None = Field(default=None, description="The last items a person was shown")
 
 
 class Corrections(Frozen):
-    """Values a person has set. They replace what was read and are never re-checked by a model."""
+    """Values a person has set. They replace what was read and are never re-checked by a model.
+
+    What is said about items is about the items of the last reading, the ones the person saw.
+    """
 
     fields: InvoiceHeader = InvoiceHeader()
-    categories: dict[int, Category] = Field(default_factory=dict)
+    categories: dict[Annotated[int, Field(ge=0, lt=MAX_ITEMS)], Category] = Field(default_factory=dict)
     lines_checked: bool = Field(default=False, description="A person compared the items with the document")
 
 
@@ -178,12 +184,15 @@ class Analysis:
             duration_ms=_since(started),
         )
 
-        explanation = plain_explanation(assessment)
+        reasons = plain_reasons(assessment)
         async for explained in self._explain(assessment, policy):
             if isinstance(explained, Step):
                 yield explained
             else:
-                explanation = explained
+                reasons = explained
+        explanation = Explanation(
+            text=f"{recommendation(assessment)} {reasons.text}"[:700], clauses=reasons.clauses
+        )
 
         self._review = list(dict.fromkeys([*assessment.review_reasons, *self._review]))
         self._finish(invoice, assessment, explanation)
@@ -221,6 +230,7 @@ class Analysis:
             self._review.append(ReviewReason.UNVERIFIED_EXTRACTION)
             extraction = Extraction.model_validate({"header": {}})
 
+        extraction = self._with_items_seen(extraction)
         unverified = unverified_fields(text, extraction)
         extraction, corrected = self._apply_corrections(extraction)
         self._extraction = extraction
@@ -328,10 +338,10 @@ class Analysis:
             summary=(
                 f"Replaced the summary with a plain one: {problem}."
                 if problem
-                else "Amounts and clauses in the summary match the assessment."
+                else "Every number and clause in the summary comes from the assessment."
             ),
         )
-        yield written if written and not problem else plain_explanation(assessment)
+        yield written if written and not problem else plain_reasons(assessment)
 
     # --- Provider calls ---------------------------------------------------------------
 
@@ -436,25 +446,41 @@ class Analysis:
         try:
             return policy_in_force(code, service_date or self._claim.submitted_on)
         except PolicyNotFoundError:
-            # Care outside every known version: judge it under the version in force at
-            # submission. Cover and deadline rules then refuse it with a reason.
+            # Care outside every known version: take the version in force at submission. The
+            # cover rule then refuses the claim, because that version does not apply either.
             return policy_in_force(code, self._claim.submitted_on)
 
     def _policy_step(self, policy: Policy, service_date: date | None) -> Step:
-        basis = f"the date of care, {day(service_date)}" if service_date else "the submission date"
+        name = f"{policy.name} {policy.version}"
+        if service_date is None:
+            summary = f"{name} applies, based on the submission date."
+        elif service_date >= policy.effective_from:
+            summary = f"{name} applies, based on the date of care, {day(service_date)}."
+        else:
+            summary = f"No version is known for care on {day(service_date)}. {name} is the closest one."
         return Step(
             stage="investigate",
             kind="check",
             name="policy.version",
-            status="ok",
-            summary=f"{policy.name} {policy.version} applies, based on {basis}.",
+            status="warning" if service_date and service_date < policy.effective_from else "ok",
+            summary=summary,
             data={"policy": policy.id},
         )
+
+    def _with_items_seen(self, extraction: Extraction) -> Extraction:
+        """Keep the items a person commented on. A model may read them differently the next time."""
+        seen, said = self._claim.seen, self._corrections
+        if seen is None or not (said.lines_checked or said.categories):
+            return extraction
+        header = {k: v for k, v in extraction.evidence.items() if not k.startswith("lines.")}
+        items = {k: v for k, v in seen.evidence.items() if k.startswith("lines.")}
+        return extraction.model_copy(update={"items": seen.items, "evidence": header | items})
 
     def _apply_corrections(self, extraction: Extraction) -> tuple[Extraction, set[str]]:
         fields = {name: value for name, value in self._corrections.fields if value is not None}
         header = extraction.header.model_copy(update=fields)
-        corrected = set(fields) | ({"lines"} if self._corrections.lines_checked else set())
+        checked = self._corrections.lines_checked and self._claim.seen is not None
+        corrected = set(fields) | ({"lines"} if checked else set())
         return extraction.model_copy(update={"header": header}), corrected
 
     def _matched_lines(
@@ -471,7 +497,8 @@ class Analysis:
                 category = match.category
                 # The benefit is the one judgement left to the provider. If the policy wording
                 # points elsewhere, both readings go to a person and no amount is proposed.
-                named = categories_named_by(policy, item.description)
+                # The wording is taken from the invoice, not from what the provider made of it.
+                named = categories_named_by(policy, self._source(index) or item.description)
                 doubts = () if not named or category in (*named, Category.UNKNOWN) else named
                 alternatives = tuple(
                     dict.fromkeys(
@@ -483,6 +510,11 @@ class Analysis:
                 missing.append(index)
             lines.append(InvoiceLine(**item.model_dump(), category=category, alternatives=alternatives))
         return tuple(lines), missing
+
+    def _source(self, index: int) -> str:
+        """The invoice line an item was read from."""
+        evidence = self._extraction.evidence.get(f"lines.{index}") if self._extraction else None
+        return "".join(self._claim.invoice_text.splitlines()[evidence.line - 1 :][:1]) if evidence else ""
 
     def _hand_over_after_outage(self) -> Step:
         self._review.append(ReviewReason.MODEL_UNAVAILABLE)
@@ -530,7 +562,7 @@ class Analysis:
 
 
 def _explanation_problem(explanation: Explanation, assessment: Assessment) -> str | None:
-    """Reject a summary that mentions an amount or a clause the rules did not produce."""
+    """Reject a summary that mentions a number or a clause the rules did not produce."""
     known = " ".join(
         [
             euros(assessment.payable_cents),
@@ -538,11 +570,12 @@ def _explanation_problem(explanation: Explanation, assessment: Assessment) -> st
             *(f.summary for f in assessment.findings),
             *(r.calculation for r in assessment.readings),
             *(euros(r.payable_cents) for r in assessment.readings),
+            *assessment.clauses,
         ]
     )
-    invented = set(amounts_in(explanation.text)) - set(amounts_in(known))
+    invented: set[Decimal] = numbers_in(explanation.text) - numbers_in(known)
     if invented:
-        return f"it mentions {euros(min(invented))}, which the rules did not produce"
+        return f"it mentions {min(invented)}, which the rules did not produce"
     unknown = set(explanation.clauses) - set(assessment.clauses)
     if unknown:
         return f"it cites §{min(unknown)}, which was not used"

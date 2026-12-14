@@ -81,11 +81,13 @@ generated from the API. More in [ARCHITECTURE.md](ARCHITECTURE.md).
 The order of stages is ordinary code. Within it, the model has three jobs: copy values out of the document, choose
 which read-only tool to call next, and write a short summary. Each answer is checked before it is used.
 
-- **Reading.** Every value comes with a line number and a quote. A value that is not in its quote is dropped.
+- **Reading.** Every value comes with a line number and a quote. A value that is not in
+  its quote, word for word, is dropped. So is a quantity that is not written on the line.
 - **Looking up.** Three tools: search the policy, list past payments, list attachments. They are tied to one claim, and
   code runs the two essential ones if the model does not.
 - **Matching.** If the wording of the policy points to another benefit than the model chose, both go to a person.
-- **Explaining.** A summary that names an amount or clause the rules did not produce is replaced.
+- **Explaining.** Code writes the sentence that says what to pay. The model adds the reasons, and they are replaced if
+  they contain a number or clause the rules did not produce.
 - **Limits.** 8 model calls, 6 tool calls, 3 attempts per call, 30 seconds each.
 
 The timeline shows what happened: calls, inputs, outputs, checks, durations, tokens and cost. It does not show a

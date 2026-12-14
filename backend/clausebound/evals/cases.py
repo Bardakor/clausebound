@@ -143,8 +143,12 @@ def _rules() -> list[Case]:
         (
             "too-late",
             "Sent 374 days after care",
-            _file("M-1001", _SENT, _invoice("Ines Okafor", visit, total="45.00", care="2025-12-01")),
-            _expect(Outcome.REJECT, 0, "2.2", adverse),
+            _file(
+                "M-1001",
+                date(2027, 1, 20),
+                _invoice("Ines Okafor", visit, total="45.00", care="2026-01-11"),
+            ),
+            _expect(Outcome.REJECT, 0, "2.2", adverse, policy="ESS@2026.1"),
         ),
         (
             "before-cover",

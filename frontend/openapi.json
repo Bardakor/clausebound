@@ -388,6 +388,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[\\w-]{1,20}$",
               "title": "Reference"
             }
           },
@@ -485,6 +486,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[\\w-]{1,20}$",
               "title": "Reference"
             }
           },
@@ -603,6 +605,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[\\w-]{1,20}$",
               "title": "Reference"
             }
           },
@@ -1683,7 +1686,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Corrections",
-        "description": "Values a person has set. They replace what was read and are never re-checked by a model."
+        "description": "Values a person has set. They replace what was read and are never re-checked by a model.\n\nWhat is said about items is about the items of the last reading, the ones the person saw."
       },
       "DecisionDetail": {
         "properties": {
@@ -2485,8 +2488,6 @@
           },
           "ready_cents": {
             "type": "integer",
-            "maximum": 100000000.0,
-            "minimum": 0.0,
             "title": "Ready Cents"
           },
           "review": {
@@ -2503,8 +2504,6 @@
           },
           "paid_cents": {
             "type": "integer",
-            "maximum": 100000000.0,
-            "minimum": 0.0,
             "title": "Paid Cents"
           },
           "followed": {

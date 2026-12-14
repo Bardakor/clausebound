@@ -5,6 +5,7 @@ code that computes an amount or chooses an outcome. No model output reaches it e
 extracted invoice, whose values are checked here like any other untrusted input.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -79,14 +80,7 @@ def assess(facts: Facts) -> Assessment:
     if _failed(findings):
         return conclude(Outcome.REJECT)
 
-    unclear = next(
-        (
-            (index, line)
-            for index, line in enumerate(facts.invoice.lines)
-            if line.alternatives or line.category is Category.UNKNOWN
-        ),
-        None,
-    )
+    unclear = next(((i, line) for i, line in enumerate(facts.invoice.lines) if _is_unclear(line)), None)
     if unclear:
         index, line = unclear
         options = (line.category, *line.alternatives) if line.alternatives else ()
@@ -104,7 +98,7 @@ def assess(facts: Facts) -> Assessment:
                 fields=(f"lines.{index}",),
             )
         )
-        return conclude(Outcome.ESCALATE, readings=[_read_as(facts, document, c) for c in options])
+        return conclude(Outcome.ESCALATE, readings=[_read_as(facts, document, index, c) for c in options])
 
     missing_prescription = _missing_prescriptions(facts)
     if missing_prescription:
@@ -260,11 +254,13 @@ def _check_eligibility(facts: Facts, document: _DatedInvoice) -> list[Finding]:
 
 
 def _check_cover(facts: Facts, service_date: date) -> Finding:
-    member = facts.member
+    member, policy = facts.member, facts.policy
     if service_date < member.cover_start:
         problem = f"Cover started on {day(member.cover_start)}, after the care on {day(service_date)}."
     elif member.cover_end and service_date > member.cover_end:
         problem = f"Cover ended on {day(member.cover_end)}, before the care on {day(service_date)}."
+    elif not policy.effective_from <= service_date <= (policy.effective_to or date.max):
+        problem = f"{policy.name} {policy.version} does not apply to care on {day(service_date)}."
     else:
         problem = None
     return Finding(
@@ -293,7 +289,7 @@ def _check_duplicate(facts: Facts, document: _DatedInvoice) -> Finding:
         (
             entry
             for entry in facts.ledger
-            if entry.provider_registration == document.registration
+            if _same_reference(entry.provider_registration, document.registration)
             and entry.service_date == document.service_date
             and entry.invoice_total_cents == document.total_cents
         ),
@@ -313,7 +309,17 @@ def _check_duplicate(facts: Facts, document: _DatedInvoice) -> Finding:
     )
 
 
+def _same_reference(a: str, b: str) -> bool:
+    """Case, spaces and punctuation do not make another provider."""
+    first, second = (re.sub(r"[\W_]", "", text).casefold() for text in (a, b))
+    return first == second
+
+
 # --- Benefits -------------------------------------------------------------------------
+
+
+def _is_unclear(line: InvoiceLine) -> bool:
+    return bool(line.alternatives) or line.category is Category.UNKNOWN
 
 
 def _missing_prescriptions(facts: Facts) -> list[Finding]:
@@ -443,24 +449,26 @@ def _line_finding(line: LineResult, description: str) -> Finding:
     )
 
 
-def _read_as(facts: Facts, document: _DatedInvoice, category: Category) -> Reading:
-    """Price the claim as if every ambiguous line belonged to one category."""
-    lines = tuple(
-        line.model_copy(update={"category": category, "alternatives": ()}) if line.alternatives else line
-        for line in facts.invoice.lines
-    )
-    settled = facts.model_copy(update={"invoice": facts.invoice.model_copy(update={"lines": lines})})
-    blocked = _missing_prescriptions(settled)
+def _read_as(facts: Facts, document: _DatedInvoice, index: int, category: Category) -> Reading:
+    """Price the claim with one unclear item settled. Other unclear items are not counted yet."""
+    item = facts.invoice.lines[index].model_copy(update={"category": category, "alternatives": ()})
+    lines = [item if i == index else line for i, line in enumerate(facts.invoice.lines)]
+    clear = tuple(line for line in lines if not _is_unclear(line))
+    settled = facts.model_copy(update={"invoice": facts.invoice.model_copy(update={"lines": clear})})
+
     benefit = facts.policy.benefit(category)
     clause = benefit.clause if benefit else "5.1"
-    if blocked:
-        return Reading(category=category, clause=clause, payable_cents=0, calculation=blocked[0].summary)
+    checks = [*_missing_prescriptions(settled), *_check_waiting_periods(settled, document)]
+    if blocked := next((f for f in checks if f.status == "fail"), None):
+        reason = blocked.summary.removesuffix(".")
+        return Reading(category=category, clause=clause, payable_cents=0, calculation=reason)
     priced = _price_lines(settled, document.service_date)
+    waiting = [f"“{line.description}” is not counted yet" for line in lines if _is_unclear(line)]
     return Reading(
         category=category,
         clause=clause,
         payable_cents=sum(p.payable_cents for p in priced),
-        calculation="; ".join(p.calculation for p in priced),
+        calculation="; ".join([*(p.calculation for p in priced), *waiting]),
     )
 
 

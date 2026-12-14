@@ -17,10 +17,11 @@ from clausebound.domain.policy import get_policy
 from clausebound.domain.rules import euros
 from clausebound.domain.samples import members
 from clausebound.domain.types import LedgerEntry
+from clausebound.services.claims import latest_completed
 
 
 def latest_result(claim: Claim) -> Result | None:
-    run = next((r for r in reversed(claim.runs) if r.status == "completed"), None)
+    run = latest_completed(claim)
     return Result.model_validate(run.result) if run else None
 
 

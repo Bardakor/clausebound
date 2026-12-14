@@ -46,6 +46,48 @@ class TestGrounding:
         evidence = {k: v for k, v in extraction().evidence.items() if k != "lines.0"}
         assert unverified_fields(INVOICE, extraction(evidence=evidence)) == ["lines.0"]
 
+    @pytest.mark.parametrize("description", ["", " ", "G", "eneral", "consult"])
+    def test_a_piece_of_a_word_does_not_describe_an_item(self, description: str) -> None:
+        item = LineItem(description=description, quantity=1, amount_cents=4500)
+        assert unverified_fields(INVOICE, extraction(items=(item,))) == ["lines.0"]
+
+    @pytest.mark.parametrize("number", ["HC-100", "1001", "C-1001"])
+    def test_a_piece_of_a_reference_is_flagged(self, number: str) -> None:
+        header = extraction().header.model_copy(update={"invoice_number": number})
+        assert unverified_fields(INVOICE, extraction(header=header)) == ["invoice_number"]
+
+    def test_a_quote_that_cuts_the_value_short_is_flagged(self) -> None:
+        text = INVOICE + "\nPatient: Ines Okafor-Smith"
+        short = extraction(
+            header=InvoiceHeader(patient_name="Ines Okafor"),
+            evidence=extraction().evidence
+            | {"patient_name": Evidence(line=6, quote="Patient: Ines Okafor")},
+        )
+        assert unverified_fields(text, short) == ["patient_name"]
+
+    @pytest.mark.parametrize(
+        ("line", "quantity", "expected"),
+        [
+            ("General consultation    1    45.00", 4, ["lines.0"]),
+            ("General consultation    1    45.00", 45, ["lines.0"]),
+            ("General consultation    4    45.00", 4, []),
+            ("General consultation x4 45.00", 4, []),
+            ("4 x General consultation 45.00", 4, []),
+        ],
+    )
+    def test_a_quantity_has_to_be_written_on_the_line(
+        self, line: str, quantity: int, expected: list[str]
+    ) -> None:
+        text = INVOICE.replace("General consultation    1    45.00", line)
+        item = LineItem(description="General consultation", quantity=quantity, amount_cents=4500)
+        evidence = extraction().evidence | {"lines.0": Evidence(line=4, quote=line)}
+        assert unverified_fields(text, extraction(items=(item,), evidence=evidence)) == expected
+
+    def test_one_line_cannot_be_two_items(self) -> None:
+        once = extraction()
+        twice = once.evidence | {"lines.1": once.evidence["lines.0"]}
+        assert unverified_fields(INVOICE, extraction(items=once.items * 2, evidence=twice)) == ["lines.1"]
+
 
 class TestInstructions:
     @pytest.mark.parametrize(
@@ -85,6 +127,8 @@ class TestInstructions:
         ("Crown   1   980.00", [98000]),
         ("10 sessions in 2026", []),
         ("Ref 12.34.56", []),
+        ("Total: €" + "9" * 5000 + ".00", []),
+        ("Total: €1" + ",000" * 2000 + ".00", []),
     ],
 )
 def test_amounts_in(text: str, expected: list[int]) -> None:

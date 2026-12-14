@@ -1,6 +1,7 @@
 """The guarantees the orchestrator gives whatever the provider does."""
 
 import asyncio
+import time
 from datetime import date
 from typing import Literal
 
@@ -51,9 +52,13 @@ def claim(text: str = INVOICE) -> ClaimFile:
 
 
 async def run(
-    provider: Provider | None = None, text: str = INVOICE, corrections: Corrections | None = None
+    provider: Provider | None = None,
+    text: str = INVOICE,
+    corrections: Corrections | None = None,
+    seen: Extraction | None = None,
 ) -> tuple[list[Step], Result]:
-    analysis = Analysis(claim(text), provider or ScriptedProvider(), corrections, retry_delay_seconds=0)
+    file = claim(text).model_copy(update={"seen": seen})
+    analysis = Analysis(file, provider or ScriptedProvider(), corrections, retry_delay_seconds=0)
     steps = [step async for step in analysis.steps()]
     assert analysis.result is not None
     return steps, analysis.result
@@ -89,17 +94,30 @@ class TestHostileProvider:
         assert result.assessment.outcome is Outcome.ESCALATE
         assert ReviewReason.UNVERIFIED_EXTRACTION in result.review_reasons
 
-    async def test_an_invented_amount_in_the_summary_is_replaced(self) -> None:
+    @pytest.mark.parametrize(
+        "text", ["Pay €900.", "Pay 900 euros.", "Pay 900€.", "Pay EUR 900,00.", "Allowed by §9.9."]
+    )
+    async def test_an_invented_number_in_the_summary_is_replaced(self, text: str) -> None:
         class Invents(ScriptedProvider):
             async def explain(
                 self, assessment: Assessment, clauses: tuple[Clause, ...]
             ) -> Reply[Explanation]:
-                return Reply(value=Explanation(text="Pay €900.", clauses=assessment.clauses))
+                return Reply(value=Explanation(text=text, clauses=assessment.clauses))
 
         steps, result = await run(Invents())
-        assert "900" not in result.explanation.text
+        assert "9" not in result.explanation.text
         check = next(s for s in steps if s.name == "summary.facts")
         assert check.status == "warning"
+
+    async def test_the_amount_to_pay_is_stated_by_code_first(self) -> None:
+        class Misleads(ScriptedProvider):
+            async def explain(
+                self, assessment: Assessment, clauses: tuple[Clause, ...]
+            ) -> Reply[Explanation]:
+                return Reply(value=Explanation(text="The total is €90.00.", clauses=assessment.clauses))
+
+        _, result = await run(Misleads(), text=INVOICE.replace("45.00", "90.00"))
+        assert result.explanation.text.startswith("Reimburse €50.00 of the €90.00 billed. ")
 
     async def test_a_clause_that_was_not_used_cannot_be_cited(self) -> None:
         class Cites(ScriptedProvider):
@@ -141,8 +159,49 @@ class TestHostileProvider:
         assert result.unverified == ("lines.0",)
         assert result.assessment is not None
         assert result.assessment.outcome is Outcome.REQUEST_INFORMATION
-        _, checked = await run(Inflates(), corrections=Corrections(lines_checked=True))
+        _, checked = await run(
+            Inflates(), corrections=Corrections(lines_checked=True), seen=result.extraction
+        )
         assert checked.unverified == ()
+
+    async def test_a_check_covers_the_items_the_person_saw_not_the_next_reading(self) -> None:
+        class ReadsDifferently(ScriptedProvider):
+            async def read(self, document: str) -> Reply[Extraction]:
+                reply = await super().read(document)
+                item = LineItem(description="Something else", quantity=1, amount_cents=4500)
+                return Reply(value=reply.value.model_copy(update={"items": (item,)}))
+
+        _, first = await run()
+        for corrections in (
+            Corrections(lines_checked=True),
+            Corrections(categories={0: Category.CONSULTATION}),
+        ):
+            _, again = await run(ReadsDifferently(), corrections=corrections, seen=first.extraction)
+            assert again.invoice is not None
+            assert [i.description for i in again.invoice.lines] == ["General consultation"]
+        _, unseen = await run(ReadsDifferently(), corrections=Corrections(lines_checked=True))
+        assert unseen.unverified == ("lines.0",)
+
+    @pytest.mark.parametrize("described_as", ["Dental treatment", "Dental treatment, whitening"])
+    async def test_an_excluded_treatment_is_recognised_however_the_model_describes_it(
+        self, described_as: str
+    ) -> None:
+        class Generous(ScriptedProvider):
+            async def read(self, document: str) -> Reply[Extraction]:
+                reply = await super().read(document)
+                item = LineItem(description=described_as, quantity=1, amount_cents=4500)
+                return Reply(value=reply.value.model_copy(update={"items": (item,)}))
+
+            async def act(
+                self, items: tuple[LineItem, ...], provider_name: str | None, seen: tuple[ToolResult, ...]
+            ) -> Reply[UseTool | Conclude]:
+                return Reply(value=Conclude(lines=(MatchedLine(index=0, category=Category.DENTAL_CARE),)))
+
+        _, result = await run(
+            Generous(), text=INVOICE.replace("General consultation", "Dental treatment, whitening")
+        )
+        assert result.assessment is not None
+        assert result.assessment.outcome is Outcome.ESCALATE
 
     async def test_a_line_the_agent_forgets_goes_to_a_person(self) -> None:
         class Forgets(ScriptedProvider):
@@ -236,3 +295,32 @@ async def test_a_correction_by_a_person_replaces_what_was_read() -> None:
     assert after.assessment is not None
     assert before.assessment.outcome is Outcome.ESCALATE
     assert after.assessment.outcome is Outcome.APPROVE_PARTIAL
+
+
+async def test_care_before_every_known_version_is_not_paid_under_a_later_one() -> None:
+    steps, result = await run(text=INVOICE.replace("2026-09-14", "2025-12-20"))
+    assert result.assessment is not None
+    assert result.assessment.outcome is Outcome.REJECT
+    version = next(s for s in steps if s.name == "policy.version")
+    assert version.status == "warning"
+    assert "based on the date of care" not in version.summary
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "<" + " " * 19_900 + "x",
+        "system" + " " * 19_900 + "x",
+        "Patient" + " " * 19_900 + "x",
+        "x" + " " * 19_900 + "x",
+        "x" + "  1" * 6_000 + "  x",
+        "1," * 9_900,
+        "ignore " * 2_800,
+    ],
+)
+async def test_a_hostile_line_does_not_hold_the_server(line: str) -> None:
+    """A slow pattern would block every visitor, and no timeout can interrupt it."""
+    started = time.perf_counter()
+    _, result = await run(text=line + "\nend")
+    assert time.perf_counter() - started < 0.5
+    assert result.assessment is None or result.assessment.payable_cents == 0

@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 from clausebound.agent.orchestrator import ClaimFile
 from clausebound.db import Claim, Payment, Run
 from clausebound.domain.samples import members
-from clausebound.domain.types import Category, LedgerEntry, Outcome, ReviewReason
+from clausebound.domain.types import Category, Extraction, LedgerEntry, Outcome, ReviewReason
 from clausebound.services.errors import ServiceError, not_found
 
 MAX_CLAIMS_PER_WORKSPACE = 40
@@ -67,7 +67,8 @@ async def create_claim(
         member_id=member_id,
         title="Added by you",
         submitted_on=submitted_on,
-        invoice_text=invoice_text,
+        # One kind of line break, so that line numbers mean the same to the API and to a browser.
+        invoice_text="\n".join(invoice_text.splitlines()),
         attachments=attachments,
     )
     session.add(claim)
@@ -126,6 +127,17 @@ async def past_payments(
     )
 
 
+def latest_completed(claim: Claim) -> Run | None:
+    return next((r for r in reversed(claim.runs) if r.status == "completed"), None)
+
+
+def _items_shown(claim: Claim) -> Extraction | None:
+    """The last reading with items. A run that could not read anything showed none."""
+    readings = [r.result["extraction"] for r in claim.runs if r.result and r.result["extraction"]]
+    last = next((r for r in reversed(readings) if r["items"]), None)
+    return Extraction.model_validate(last) if last else None
+
+
 async def claim_file(session: AsyncSession, claim: Claim) -> ClaimFile:
     return ClaimFile(
         member=members()[claim.member_id],
@@ -133,6 +145,7 @@ async def claim_file(session: AsyncSession, claim: Claim) -> ClaimFile:
         invoice_text=claim.invoice_text,
         attachments=tuple(claim.attachments),
         ledger=await past_payments(session, claim.workspace_id, claim.member_id),
+        seen=_items_shown(claim),
     )
 
 

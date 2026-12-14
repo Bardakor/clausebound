@@ -4,12 +4,24 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Cents = Annotated[int, Field(ge=0, le=100_000_000)]
+MAX_ITEMS = 30
 
 
-class Frozen(BaseModel):
+class Storable(BaseModel):
+    """Postgres cannot store a NUL character, so no text that contains one gets in."""
+
+    @field_validator("*")
+    @classmethod
+    def refuse_nul(cls, value: object) -> object:
+        if isinstance(value, str) and "\0" in value:
+            raise ValueError("NUL characters are not allowed")
+        return value
+
+
+class Frozen(Storable):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
@@ -69,6 +81,8 @@ class InvoiceLine(LineItem):
 class InvoiceHeader(Frozen):
     """Facts read from an invoice. A missing value is None, never a guess."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     patient_name: str | None = Field(default=None, max_length=200)
     provider_name: str | None = Field(default=None, max_length=200)
     provider_registration: str | None = Field(default=None, max_length=40)
@@ -86,7 +100,7 @@ class Extraction(Frozen):
     """What was read from a document, with the passage behind every value."""
 
     header: InvoiceHeader
-    items: tuple[LineItem, ...] = Field(default=(), max_length=30)
+    items: tuple[LineItem, ...] = Field(default=(), max_length=MAX_ITEMS)
     evidence: dict[str, Evidence] = Field(
         default_factory=dict,
         description="Keys are header field names, or 'lines.0', 'lines.1' for items",

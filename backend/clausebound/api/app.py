@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Cookie, Depends, FastAPI, Header, Request, Response, status
+from fastapi import Cookie, Depends, FastAPI, Header, Path, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
@@ -125,6 +125,7 @@ async def current_workspace(
 
 
 Visitor = Annotated[str, Depends(visitor)]
+Reference = Annotated[str, Path(pattern=r"^[\w-]{1,20}$")]
 CurrentWorkspace = Annotated[Workspace, Depends(current_workspace)]
 
 
@@ -191,7 +192,7 @@ async def add_claim(db: Db, workspace: CurrentWorkspace, who: Visitor, body: New
 
 
 @app.get("/api/claims/{reference}")
-async def read_claim(db: Db, workspace: CurrentWorkspace, reference: str) -> ClaimDetail:
+async def read_claim(db: Db, workspace: CurrentWorkspace, reference: Reference) -> ClaimDetail:
     claim = await get_claim(db, workspace.id, reference)
     return claim_detail(claim, await past_payments(db, workspace.id, claim.member_id))
 
@@ -205,7 +206,7 @@ async def analyse_claim(
     db: Db,
     workspace: CurrentWorkspace,
     who: Visitor,
-    reference: str,
+    reference: Reference,
     corrections: Corrections,
     idempotency_key: Annotated[str, Header(min_length=8, max_length=64)],
 ) -> StreamingResponse:
@@ -222,6 +223,11 @@ async def analyse_claim(
     return StreamingResponse(events, media_type="application/x-ndjson")
 
 
+_STOPPED = FailedEvent(
+    error=ErrorDetail(code="run_failed", message="The analysis stopped. Nothing was decided. Try again.")
+)
+
+
 async def _events(steps: AsyncIterator[Step]) -> AsyncIterator[str]:
     """The response has already started, so a failure is sent as a last event."""
     try:
@@ -230,16 +236,13 @@ async def _events(steps: AsyncIterator[Step]) -> AsyncIterator[str]:
         yield _line(FinishedEvent())
     except Exception:
         log.exception("run failed")
-        detail = ErrorDetail(
-            code="run_failed", message="The analysis stopped. Nothing was decided. Try again."
-        )
-        yield _line(FailedEvent(error=detail))
+        yield _line(_STOPPED)
 
 
 async def _replay(run: Run) -> AsyncIterator[str]:
     for step in run.steps:
         yield _line(StepEvent(step=Step.model_validate(step.data)))
-    yield _line(FinishedEvent())
+    yield _line(FinishedEvent() if run.status == "completed" else _STOPPED)
 
 
 def _line(event: StepEvent | FinishedEvent | FailedEvent) -> str:
@@ -247,7 +250,9 @@ def _line(event: StepEvent | FinishedEvent | FailedEvent) -> str:
 
 
 @app.post("/api/claims/{reference}/decision")
-async def sign_claim(db: Db, workspace: CurrentWorkspace, reference: str, body: NewDecision) -> ClaimDetail:
+async def sign_claim(
+    db: Db, workspace: CurrentWorkspace, reference: Reference, body: NewDecision
+) -> ClaimDetail:
     """Record what a person decided. Nothing else in the system can close a claim."""
     claim = await decide(
         db,

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import anyio
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from clausebound.agent.orchestrator import Analysis, ClaimFile, Corrections, Result, Step
@@ -58,11 +58,7 @@ async def start_run(
         return same
     if claim.decision:
         raise ServiceError(409, "already_decided", "This claim has been decided and is closed.")
-    if current := next((r for r in claim.runs if r.status == "running"), None):
-        if not _is_stale(current, now):
-            raise _busy()
-        current.status, current.finished_at = "interrupted", now
-        await session.flush()
+    await ensure_idle(session, claim, now)
     if len(claim.runs) >= MAX_RUNS_PER_CLAIM:
         raise ServiceError(409, "too_many_runs", "This claim has reached its limit of analyses.")
 
@@ -88,6 +84,15 @@ async def start_run(
     file = await claim_file(session, claim)
     await session.commit()
     return StartedRun(run, claim, file, provider)
+
+
+async def ensure_idle(session: AsyncSession, claim: Claim, now: datetime) -> None:
+    """Refuse while a locked claim is being analysed. A run left by a crashed server is closed."""
+    if current := next((r for r in claim.runs if r.status == "running"), None):
+        if not _is_stale(current, now):
+            raise _busy()
+        current.status, current.finished_at = "interrupted", now
+        await session.flush()
 
 
 async def stream_run(
@@ -127,13 +132,15 @@ async def stream_run(
 
 
 async def _record_result(session: AsyncSession, started: StartedRun, result: Result) -> None:
+    # Same order of locks as signing: the claim, then its run.
+    await session.execute(select(Claim.id).where(Claim.id == started.claim.id).with_for_update())
     saved = await session.execute(
         update(Run)
         .where(Run.id == started.run.id, Run.status == "running")
         .values(status="completed", finished_at=datetime.now(UTC), result=result.model_dump(mode="json"))
         .returning(Run.id)
     )
-    # If the run was taken over as stale meanwhile, the newer run owns the claim.
+    # If the run was closed as stale meanwhile, a newer run or a decision owns the claim.
     if saved.scalar_one_or_none():
         await session.execute(
             update(Claim).where(Claim.id == started.claim.id).values(status=_claim_status(result))

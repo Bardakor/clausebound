@@ -51,7 +51,7 @@ sequenceDiagram
   O->>R: verified facts
   R-->>O: outcome, amount, clause for each finding
   O->>M: explain this assessment
-  O->>O: reject a summary with an unknown amount or clause
+  O->>O: reject a summary with an unknown number or clause
   O-->>V: every step, as it happens
   V->>A: POST /claims/CLM-2043/decision
   A->>R: assess again with today's history
@@ -65,14 +65,14 @@ and *which benefit an item belongs to*. That is the part where a fixed script wo
 
 | If the model... | then... | Code |
 | --- | --- | --- |
-| invents or alters a value | the value is not in the passage it quotes, so it counts as missing | `documents.unverified_fields` |
+| invents, alters or cuts a value | the value is not in the passage it quotes, word for word, so it counts as missing | `documents.unverified_fields` |
 | obeys text in the invoice | nothing it can output is a payment, and quotes taken from such a line are refused | `documents`, `rules` |
-| picks a generous benefit | the policy wording points elsewhere, so both readings go to a person | `orchestrator._matched_lines` |
+| picks a generous benefit | the wording of the invoice line points elsewhere in the policy, so both readings go to a person | `orchestrator._matched_lines` |
 | skips a lookup | past payments and attachments are always fetched by code | `REQUIRED_TOOLS` |
 | loops | 8 model calls, 6 tool calls, 3 attempts, 30 seconds per call | `orchestrator` |
 | returns something malformed | it is retried, then treated as "nothing was read" | `orchestrator._call` |
 | is down | the run ends with no recommendation and the claim stays open | `_hand_over_after_outage` |
-| writes a wrong summary | a plain summary built from the findings replaces it | `_explanation_problem` |
+| writes a wrong summary | the amount to pay is stated by code, and reasons with an unknown number are replaced | `_explanation_problem` |
 
 ## Data
 
@@ -89,14 +89,17 @@ erDiagram
 - **Money is integer cents.** Percentages round half up, with integers only.
 - **`run_steps` and `decisions` are append only.** Database triggers refuse updates.
 - **Policies are JSON files in the repository**, with a version and dates of validity. The version in
-  force on the date of care applies. A published version is never edited.
-- **Workspaces** isolate visitors. Each has its own copy of the claims and is deleted after 24 hours.
+  force on the date of care applies. If none was, the claim is refused and a person looks at it. A
+  published version is never edited.
+- **Workspaces** isolate visitors. Each has its own copy of the claims and closes after
+  24 hours. Closed ones are erased the next time someone opens the demo.
 
 ## Running twice, and running at the same time
 
 - *Same request sent twice.* An analysis carries an `Idempotency-Key`. The second request replays the
-  stored steps. A decision sent twice returns the first one.
-- *Two tabs.* A partial unique index allows one running analysis per claim.
+  stored steps and says whether that run finished. A decision sent twice returns the first one.
+- *Two tabs.* A partial unique index allows one running analysis per claim, and a claim cannot be signed
+  while it is being analysed.
 - *Two claims, one yearly limit.* Signing takes an advisory lock on the member, then assesses again. If
   another claim used the limit since, the signature is refused and a new analysis is needed.
 - *A closed tab or a crash.* The run is marked interrupted. If the server itself died, the run stops
