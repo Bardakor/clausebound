@@ -1,0 +1,369 @@
+{
+ "invoice_text": "Clearview Opticians\n27 Market Hall, Westbrook\nRegistration no: OP-77140\n\nInvoice no: CV-9034\nInvoice date: 2026-11-30\nDate of care: 2026-11-30\nPatient: Sofia Almeida\n\nDescription                                 Qty    Amount EUR\nPrescription lenses, pair                     1        200.00\nFrame                                         1        140.00\n\nTotal due: €340.00\n\nSynthetic document. Invented people, providers and prices.\n",
+ "policy": {
+  "code": "ESS",
+  "name": "Meridian Essential",
+  "version": "2026.2",
+  "effective_from": "2026-07-01",
+  "effective_to": null,
+  "submission_deadline_days": 365,
+  "review_threshold_cents": 50000,
+  "clauses": [
+   {
+    "ref": "2.1",
+    "title": "Active cover",
+    "topic": "coverage",
+    "text": "Care is reimbursed only if the member's cover is active on the date of care."
+   },
+   {
+    "ref": "2.2",
+    "title": "Submission deadline",
+    "topic": "deadline",
+    "text": "A claim must be submitted within 365 days of the date of care."
+   },
+   {
+    "ref": "3.1",
+    "title": "Required information",
+    "topic": "document",
+    "text": "An invoice must be in the member's name and show the provider's name and registration number, the invoice number, the invoice date, the date of care, an itemised description and the total."
+   },
+   {
+    "ref": "3.2",
+    "title": "Consistent dates and amounts",
+    "topic": "document",
+    "text": "The date of care cannot be later than the invoice date, the invoice date cannot be later than the submission date, and the items must add up to the total."
+   },
+   {
+    "ref": "3.3",
+    "title": "One reimbursement per treatment",
+    "topic": "duplicate",
+    "text": "The same treatment is reimbursed once. A second claim for the same member, provider, date of care and amount is a duplicate."
+   },
+   {
+    "ref": "4.1",
+    "title": "Medical consultations",
+    "topic": "benefit",
+    "text": "Consultations are reimbursed at 100% of the amount billed, up to €50 per visit."
+   },
+   {
+    "ref": "4.2",
+    "title": "Physiotherapy",
+    "topic": "benefit",
+    "text": "Physiotherapy by a registered physiotherapist is reimbursed at 80% of the amount billed, up to €40 per session and €480 per calendar year. A prescription is required."
+   },
+   {
+    "ref": "4.3",
+    "title": "Osteopathy and manual therapy",
+    "topic": "benefit",
+    "text": "Osteopathy and other manual therapy is reimbursed at 100% of the amount billed, up to €30 per session and €120 per calendar year."
+   },
+   {
+    "ref": "4.4",
+    "title": "Optical",
+    "topic": "benefit",
+    "text": "Prescription glasses and lenses are reimbursed at 100% of the amount billed, up to €200 per calendar year. A prescription is required."
+   },
+   {
+    "ref": "4.5",
+    "title": "Dental care",
+    "topic": "benefit",
+    "text": "Routine and conservative dental care is reimbursed at 80% of the amount billed, up to €600 per calendar year."
+   },
+   {
+    "ref": "4.6",
+    "title": "Dental prosthetics",
+    "topic": "benefit",
+    "text": "Crowns, bridges and implants are reimbursed at 70% of the amount billed, up to €900 per calendar year, after 90 days of continuous cover."
+   },
+   {
+    "ref": "5.1",
+    "title": "Exclusions",
+    "topic": "exclusion",
+    "text": "Cosmetic treatment, including teeth whitening, non-corrective sunglasses and fitness memberships are not reimbursed."
+   },
+   {
+    "ref": "6.1",
+    "title": "Second look",
+    "topic": "review",
+    "text": "A reimbursement above €500, a refusal, or a claim that fits more than one benefit must be examined by a claims specialist."
+   }
+  ],
+  "benefits": [
+   {
+    "category": "consultation",
+    "clause": "4.1",
+    "rate_percent": 100,
+    "unit_cap_cents": 5000,
+    "annual_cap_cents": null,
+    "waiting_period_days": 0,
+    "prescription_required": false
+   },
+   {
+    "category": "physiotherapy",
+    "clause": "4.2",
+    "rate_percent": 80,
+    "unit_cap_cents": 4000,
+    "annual_cap_cents": 48000,
+    "waiting_period_days": 0,
+    "prescription_required": true
+   },
+   {
+    "category": "osteopathy",
+    "clause": "4.3",
+    "rate_percent": 100,
+    "unit_cap_cents": 3000,
+    "annual_cap_cents": 12000,
+    "waiting_period_days": 0,
+    "prescription_required": false
+   },
+   {
+    "category": "optical",
+    "clause": "4.4",
+    "rate_percent": 100,
+    "unit_cap_cents": null,
+    "annual_cap_cents": 20000,
+    "waiting_period_days": 0,
+    "prescription_required": true
+   },
+   {
+    "category": "dental_care",
+    "clause": "4.5",
+    "rate_percent": 80,
+    "unit_cap_cents": null,
+    "annual_cap_cents": 60000,
+    "waiting_period_days": 0,
+    "prescription_required": false
+   },
+   {
+    "category": "dental_prosthetics",
+    "clause": "4.6",
+    "rate_percent": 70,
+    "unit_cap_cents": null,
+    "annual_cap_cents": 90000,
+    "waiting_period_days": 90,
+    "prescription_required": false
+   }
+  ],
+  "excluded_categories": [
+   "cosmetic",
+   "sunglasses",
+   "fitness"
+  ]
+ },
+ "result": {
+  "extraction": {
+   "header": {
+    "patient_name": "Sofia Almeida",
+    "provider_name": "Clearview Opticians",
+    "provider_registration": "OP-77140",
+    "invoice_number": "CV-9034",
+    "invoice_date": "2026-11-30",
+    "service_date": "2026-11-30",
+    "total_cents": 34000
+   },
+   "items": [
+    {
+     "description": "Prescription lenses, pair",
+     "quantity": 1,
+     "amount_cents": 20000
+    },
+    {
+     "description": "Frame",
+     "quantity": 1,
+     "amount_cents": 14000
+    }
+   ],
+   "evidence": {
+    "lines.0": {
+     "line": 11,
+     "quote": "Prescription lenses, pair                     1        200.00"
+    },
+    "lines.1": {
+     "line": 12,
+     "quote": "Frame                                         1        140.00"
+    },
+    "total_cents": {
+     "line": 14,
+     "quote": "Total due: €340.00"
+    },
+    "invoice_date": {
+     "line": 6,
+     "quote": "Invoice date: 2026-11-30"
+    },
+    "patient_name": {
+     "line": 8,
+     "quote": "Patient: Sofia Almeida"
+    },
+    "service_date": {
+     "line": 7,
+     "quote": "Date of care: 2026-11-30"
+    },
+    "provider_name": {
+     "line": 1,
+     "quote": "Clearview Opticians"
+    },
+    "invoice_number": {
+     "line": 5,
+     "quote": "Invoice no: CV-9034"
+    },
+    "provider_registration": {
+     "line": 3,
+     "quote": "Registration no: OP-77140"
+    }
+   }
+  },
+  "invoice": {
+   "patient_name": "Sofia Almeida",
+   "provider_name": "Clearview Opticians",
+   "provider_registration": "OP-77140",
+   "invoice_number": "CV-9034",
+   "invoice_date": "2026-11-30",
+   "service_date": "2026-11-30",
+   "total_cents": 34000,
+   "lines": [
+    {
+     "description": "Prescription lenses, pair",
+     "quantity": 1,
+     "amount_cents": 20000,
+     "category": "optical",
+     "alternatives": []
+    },
+    {
+     "description": "Frame",
+     "quantity": 1,
+     "amount_cents": 14000,
+     "category": "optical",
+     "alternatives": []
+    }
+   ]
+  },
+  "assessment": {
+   "policy_id": "ESS@2026.2",
+   "outcome": "approve_partial",
+   "payable_cents": 20000,
+   "billed_cents": 34000,
+   "findings": [
+    {
+     "rule": "document.complete",
+     "status": "pass",
+     "clause": "3.1",
+     "summary": "The invoice shows every required item.",
+     "fields": []
+    },
+    {
+     "rule": "document.patient",
+     "status": "pass",
+     "clause": "3.1",
+     "summary": "The invoice is in the name of Sofia Almeida.",
+     "fields": [
+      "patient_name"
+     ]
+    },
+    {
+     "rule": "document.dates",
+     "status": "pass",
+     "clause": "3.2",
+     "summary": "Care, invoice and submission dates are in order.",
+     "fields": [
+      "service_date",
+      "invoice_date"
+     ]
+    },
+    {
+     "rule": "document.total",
+     "status": "pass",
+     "clause": "3.2",
+     "summary": "Items add up to the total of €340.00.",
+     "fields": [
+      "total_cents"
+     ]
+    },
+    {
+     "rule": "coverage.active",
+     "status": "pass",
+     "clause": "2.1",
+     "summary": "Cover was active on 30 Nov 2026.",
+     "fields": [
+      "service_date"
+     ]
+    },
+    {
+     "rule": "claim.deadline",
+     "status": "pass",
+     "clause": "2.2",
+     "summary": "Submitted 2 days after care. The limit is 365.",
+     "fields": [
+      "service_date"
+     ]
+    },
+    {
+     "rule": "claim.duplicate",
+     "status": "pass",
+     "clause": "3.3",
+     "summary": "No earlier claim has the same provider, date of care and amount.",
+     "fields": [
+      "provider_registration",
+      "service_date",
+      "total_cents"
+     ]
+    },
+    {
+     "rule": "benefit.amount",
+     "status": "pass",
+     "clause": "4.4",
+     "summary": "Prescription lenses, pair: 100% of €200.00 is €200.00.",
+     "fields": [
+      "lines.0"
+     ]
+    },
+    {
+     "rule": "benefit.amount",
+     "status": "attention",
+     "clause": "4.4",
+     "summary": "Frame: 100% of €140.00 is €140.00, but the €200.00 yearly limit is used up.",
+     "fields": [
+      "lines.1"
+     ]
+    }
+   ],
+   "lines": [
+    {
+     "index": 0,
+     "category": "optical",
+     "clause": "4.4",
+     "billed_cents": 20000,
+     "payable_cents": 20000,
+     "limited_by": "none",
+     "calculation": "100% of €200.00 is €200.00"
+    },
+    {
+     "index": 1,
+     "category": "optical",
+     "clause": "4.4",
+     "billed_cents": 14000,
+     "payable_cents": 0,
+     "limited_by": "annual_cap",
+     "calculation": "100% of €140.00 is €140.00, but the €200.00 yearly limit is used up"
+    }
+   ],
+   "readings": [],
+   "review_reasons": []
+  },
+  "explanation": {
+   "text": "Reimburse €200.00 of the €340.00 billed. Frame: 100% of €140.00 is €140.00, but the €200.00 yearly limit is used up.",
+   "clauses": [
+    "4.4"
+   ]
+  },
+  "review_reasons": [],
+  "unverified": [],
+  "flagged_lines": [],
+  "model_calls": 5,
+  "tool_calls": 4,
+  "usage": {
+   "input_tokens": 0,
+   "output_tokens": 0,
+   "cost_usd": null
+  }
+ }
+}
