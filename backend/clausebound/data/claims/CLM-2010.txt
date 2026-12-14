@@ -1,0 +1,15 @@
+Balance Manual Practice
+3 Orchard Lane, Westbrook
+Registration no: OS-50233
+
+Invoice no: BM-1188
+Invoice date: 2026-10-14
+Date of care: 2026-10-13
+Patient: Priya Raman
+
+Description                                 Qty    Amount EUR
+Manual therapy, lower back                    1         70.00
+
+Total due: €70.00
+
+Synthetic document. Invented people, providers and prices.

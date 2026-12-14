@@ -1,0 +1,16 @@
+Northport Day Clinic
+1 Station Square, Northport
+Registration no: CL-90015
+
+Invoice no: NDC-5588
+Invoice date: 2026-12-02
+Date of care: 2026-12-02
+Patient: Priya Raman
+
+Description                                 Qty    Amount EUR
+Specialist consultation                       1         60.00
+Follow-up consultation                        1         35.00
+
+Total due: €105.00
+
+Synthetic document. Invented people, providers and prices.

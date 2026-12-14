@@ -142,6 +142,7 @@ def assess(facts: Facts) -> Assessment:
 # --- Document -------------------------------------------------------------------------
 
 _REQUIRED_FIELDS = {
+    "patient_name": "patient name",
     "provider_name": "provider name",
     "provider_registration": "provider registration number",
     "invoice_number": "invoice number",
@@ -187,7 +188,28 @@ def _check_document(facts: Facts) -> tuple[_DatedInvoice | None, list[Finding]]:
         service_date=invoice.service_date,
         total_cents=invoice.total_cents,
     )
-    return document, [complete, _check_dates(facts, document), _check_total(document)]
+    return document, [
+        complete,
+        _check_patient(facts),
+        _check_dates(facts, document),
+        _check_total(document),
+    ]
+
+
+def _check_patient(facts: Facts) -> Finding:
+    patient, member = facts.invoice.patient_name or "", facts.member.name
+    matches = patient.casefold().split() == member.casefold().split()
+    return Finding(
+        rule="document.patient",
+        status="pass" if matches else "fail",
+        clause="3.1",
+        summary=(
+            f"The invoice is in the name of {member}."
+            if matches
+            else f"The invoice is in the name of {patient}, but the claim is for {member}."
+        ),
+        fields=("patient_name",),
+    )
 
 
 def _check_dates(facts: Facts, document: _DatedInvoice) -> Finding:
@@ -273,7 +295,7 @@ def _check_duplicate(facts: Facts, document: _DatedInvoice) -> Finding:
             for entry in facts.ledger
             if entry.provider_registration == document.registration
             and entry.service_date == document.service_date
-            and entry.billed_cents == document.total_cents
+            and entry.invoice_total_cents == document.total_cents
         ),
         None,
     )

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "M-1001",
+    "name": "Ines Okafor",
+    "policy_code": "ESS",
+    "cover_start": "2023-01-01"
+  },
+  {
+    "id": "M-1002",
+    "name": "Tomas Lindqvist",
+    "policy_code": "ESS",
+    "cover_start": "2022-05-01"
+  },
+  {
+    "id": "M-1003",
+    "name": "Priya Raman",
+    "policy_code": "PLU",
+    "cover_start": "2024-03-01"
+  },
+  {
+    "id": "M-1004",
+    "name": "Jonas Weber",
+    "policy_code": "ESS",
+    "cover_start": "2021-09-01"
+  },
+  {
+    "id": "M-1005",
+    "name": "Leila Haddad",
+    "policy_code": "PLU",
+    "cover_start": "2025-01-01"
+  },
+  {
+    "id": "M-1006",
+    "name": "Marek Novak",
+    "policy_code": "ESS",
+    "cover_start": "2026-10-15"
+  },
+  {
+    "id": "M-1007",
+    "name": "Sofia Almeida",
+    "policy_code": "ESS",
+    "cover_start": "2020-02-01"
+  },
+  {
+    "id": "M-1008",
+    "name": "Daniel Okoye",
+    "policy_code": "ESS",
+    "cover_start": "2024-09-01"
+  }
+]

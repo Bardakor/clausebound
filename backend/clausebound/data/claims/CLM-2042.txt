@@ -1,0 +1,13 @@
+Northport Day Clinic
+1 Station Square, Northport
+
+Invoice no: NDC-5521
+Date of care: 2026-11-27
+Patient: Tomas Lindqvist
+
+Description                                 Qty    Amount EUR
+Specialist consultation                       1         50.00
+
+Total due: €50.00
+
+Synthetic document. Invented people, providers and prices.

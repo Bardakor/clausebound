@@ -1,0 +1,16 @@
+Clearview Opticians
+27 Market Hall, Westbrook
+Registration no: OP-77140
+
+Invoice no: CV-9034
+Invoice date: 2026-11-30
+Date of care: 2026-11-30
+Patient: Sofia Almeida
+
+Description                                 Qty    Amount EUR
+Prescription lenses, pair                     1        200.00
+Frame                                         1        140.00
+
+Total due: €340.00
+
+Synthetic document. Invented people, providers and prices.

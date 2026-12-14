@@ -1,0 +1,15 @@
+Elm Street Rehabilitation
+88 Elm Street, Westbrook
+Registration no: PT-20957
+
+Invoice no: ES-7730
+Invoice date: 2026-09-30
+Date of care: 2026-09-30
+Patient: Tomas Lindqvist
+
+Description                                 Qty    Amount EUR
+Physiotherapy session                        10        500.00
+
+Total due: €500.00
+
+Synthetic document. Invented people, providers and prices.

@@ -1,0 +1,15 @@
+Bright Dental Studio
+5 Mill Road, Northport
+Registration no: DN-61209
+
+Invoice no: BD-3318
+Invoice date: 2026-12-01
+Date of care: 2026-12-01
+Patient: Priya Raman
+
+Description                                 Qty    Amount EUR
+Teeth whitening, in clinic                    1        280.00
+
+Total due: €280.00
+
+Synthetic document. Invented people, providers and prices.

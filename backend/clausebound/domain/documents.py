@@ -36,8 +36,12 @@ def find_instructions(text: str) -> list[int]:
 
 
 def unverified_fields(text: str, extraction: Extraction) -> list[str]:
-    """Fields whose value does not appear in the passage they were supposedly read from."""
-    lines = text.splitlines()
+    """Fields whose value does not appear in the passage they were supposedly read from.
+
+    A line that gives orders is no evidence for anything, even if it contains the value.
+    """
+    orders = find_instructions(text)
+    lines = ["" if n in orders else line for n, line in enumerate(text.splitlines(), start=1)]
     unverified = []
 
     def quoted(key: str) -> str | None:

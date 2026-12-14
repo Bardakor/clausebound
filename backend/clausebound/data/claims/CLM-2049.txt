@@ -1,0 +1,15 @@
+Dr. Amara Field, general practice
+12 Linden Row, Northport
+Registration no: GP-30418
+
+Invoice no: AF-2411
+Invoice date: 2026-12-05
+Date of care: 2026-12-05
+Patient: Tomas Lindqvist
+
+Description                                 Qty    Amount EUR
+Home visit, consultation                      1         50.00
+
+Total due: €50.00
+
+Synthetic document. Invented people, providers and prices.

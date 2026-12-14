@@ -1,0 +1,15 @@
+Westbrook Dental Centre
+60 Bridge Street, Westbrook
+Registration no: DN-60077
+
+Invoice no: WDC-812
+Invoice date: 2026-11-25
+Date of care: 2026-11-24
+Patient: Jonas Weber
+
+Description                                 Qty    Amount EUR
+Ceramic crown                                 1        980.00
+
+Total due: €980.00
+
+Synthetic document. Invented people, providers and prices.

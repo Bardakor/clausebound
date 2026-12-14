@@ -1,0 +1,15 @@
+Quayside Physiotherapy
+4 Harbour Steps, Northport
+Registration no: PT-11862
+
+Invoice no: QP-0417
+Invoice date: 2026-04-22
+Date of care: 2026-04-22
+Patient: Daniel Okoye
+
+Description                                 Qty    Amount EUR
+Physiotherapy session                         9        450.00
+
+Total due: €450.00
+
+Synthetic document. Invented people, providers and prices.

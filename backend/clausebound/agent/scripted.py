@@ -30,6 +30,7 @@ from clausebound.domain.types import (
 )
 
 _LABELS = {
+    "patient_name": r"patient(?: name)?",
     "provider_registration": r"(?:registration|licen[cs]e)(?: (?:no|number))?",
     "invoice_number": r"(?:invoice|receipt|bill) (?:no|number)",
     "invoice_date": r"(?:invoice date|issued(?: on)?|billed on)",

@@ -1,0 +1,15 @@
+Westbrook Dental Centre
+60 Bridge Street, Westbrook
+Registration no: DN-60077
+
+Invoice no: WDC-829
+Invoice date: 2026-12-01
+Date of care: 2026-12-01
+Patient: Marek Novak
+
+Description                                 Qty    Amount EUR
+Porcelain bridge                              1        900.00
+
+Total due: €900.00
+
+Synthetic document. Invented people, providers and prices.

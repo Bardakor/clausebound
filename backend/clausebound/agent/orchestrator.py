@@ -27,7 +27,12 @@ from clausebound.agent.provider import (
 )
 from clausebound.agent.scripted import plain_explanation
 from clausebound.domain.documents import amounts_in, find_instructions, unverified_fields
-from clausebound.domain.policy import PolicyNotFoundError, policy_in_force, search_clauses
+from clausebound.domain.policy import (
+    PolicyNotFoundError,
+    categories_named_by,
+    policy_in_force,
+    search_clauses,
+)
 from clausebound.domain.rules import Facts, assess, euros
 from clausebound.domain.types import (
     Assessment,
@@ -35,9 +40,10 @@ from clausebound.domain.types import (
     Extraction,
     Frozen,
     Invoice,
-    InvoiceField,
+    InvoiceHeader,
     InvoiceLine,
     LedgerEntry,
+    LineItem,
     Member,
     Outcome,
     Policy,
@@ -82,8 +88,9 @@ class ClaimFile(Frozen):
 class Corrections(Frozen):
     """Values a person has set. They replace what was read and are never re-checked by a model."""
 
-    fields: dict[InvoiceField, Any] = Field(default_factory=dict)
+    fields: InvoiceHeader = InvoiceHeader()
     categories: dict[int, Category] = Field(default_factory=dict)
+    lines_checked: bool = Field(default=False, description="A person compared the items with the document")
 
 
 class Result(Frozen):
@@ -132,13 +139,12 @@ class Analysis:
         try:
             async for step in self._read():
                 yield step
-            assert self._extraction is not None  # noqa: S101 - set by _read or it raised
-            header = self._extraction.header
+            header, items = self._trusted()
             policy = self._find_policy(header.service_date)
             yield self._policy_step(policy, header.service_date)
 
             lines: tuple[InvoiceLine, ...] = ()
-            async for item in self._investigate(policy):
+            async for item in self._investigate(policy, header, items):
                 if isinstance(item, Step):
                     yield item
                 else:
@@ -216,9 +222,13 @@ class Analysis:
             extraction = Extraction.model_validate({"header": {}})
 
         unverified = unverified_fields(text, extraction)
-        extraction, corrected = self._apply_field_corrections(extraction)
-        self._unverified = tuple(f for f in unverified if f not in corrected)
+        extraction, corrected = self._apply_corrections(extraction)
         self._extraction = extraction
+        self._unverified = tuple(
+            f
+            for f in unverified
+            if f not in corrected and not ("lines" in corrected and f.startswith("lines."))
+        )
         if self._unverified:
             self._review.append(ReviewReason.UNVERIFIED_EXTRACTION)
         yield Step(
@@ -227,16 +237,24 @@ class Analysis:
             name="extraction.evidence",
             status="warning" if self._unverified else "ok",
             summary=(
-                f"Not found in the document as quoted: {', '.join(self._unverified)}."
+                f"Not found in the document as quoted, so not used: {', '.join(self._unverified)}."
                 if self._unverified
                 else "Every value was found in the passage it was read from."
             ),
             data={"unverified": list(self._unverified), "corrected": sorted(corrected)},
         )
 
-    async def _investigate(self, policy: Policy) -> AsyncIterator[Step | tuple[InvoiceLine, ...]]:
-        assert self._extraction is not None  # noqa: S101
-        items = self._extraction.items
+    def _trusted(self) -> tuple[InvoiceHeader, tuple[LineItem, ...]]:
+        """What the rules may see. A value that is not in the document counts as missing."""
+        assert self._extraction is not None  # noqa: S101 - set by _read
+        missing = {f: None for f in self._unverified if not f.startswith("lines.")}
+        lines_hold = len(missing) == len(self._unverified)
+        header = self._extraction.header.model_copy(update=missing)
+        return header, self._extraction.items if lines_hold else ()
+
+    async def _investigate(
+        self, policy: Policy, header: InvoiceHeader, items: tuple[LineItem, ...]
+    ) -> AsyncIterator[Step | tuple[InvoiceLine, ...]]:
         conclusion: Conclude | None = None
         while items and conclusion is None:
             action: UseTool | Conclude | None = None
@@ -244,7 +262,7 @@ class Analysis:
                 async for attempt in self._call(
                     "investigate",
                     "choose_action",
-                    lambda: self._provider.act(items, self._header_provider(), tuple(self._tool_results)),
+                    lambda: self._provider.act(items, header.provider_name, tuple(self._tool_results)),
                 ):
                     if isinstance(attempt, Step):
                         yield attempt
@@ -273,7 +291,7 @@ class Analysis:
             if tool not in called:
                 yield self._use_tool(UseTool(tool=tool), policy, requested_by="code")
 
-        lines, missing = self._matched_lines(conclusion)
+        lines, missing = self._matched_lines(items, conclusion, policy)
         if missing:
             self._review.append(ReviewReason.UNVERIFIED_EXTRACTION)
         if items:
@@ -433,37 +451,38 @@ class Analysis:
             data={"policy": policy.id},
         )
 
-    def _apply_field_corrections(self, extraction: Extraction) -> tuple[Extraction, set[str]]:
-        fields = self._corrections.fields
-        if not fields:
-            return extraction, set()
-        header = type(extraction.header).model_validate(
-            extraction.header.model_dump() | {str(k): v for k, v in fields.items()}
-        )
-        return extraction.model_copy(update={"header": header}), {str(k) for k in fields}
+    def _apply_corrections(self, extraction: Extraction) -> tuple[Extraction, set[str]]:
+        fields = {name: value for name, value in self._corrections.fields if value is not None}
+        header = extraction.header.model_copy(update=fields)
+        corrected = set(fields) | ({"lines"} if self._corrections.lines_checked else set())
+        return extraction.model_copy(update={"header": header}), corrected
 
-    def _matched_lines(self, conclusion: Conclude | None) -> tuple[tuple[InvoiceLine, ...], list[int]]:
-        assert self._extraction is not None  # noqa: S101
+    def _matched_lines(
+        self, items: tuple[LineItem, ...], conclusion: Conclude | None, policy: Policy
+    ) -> tuple[tuple[InvoiceLine, ...], list[int]]:
         matches = {m.index: m for m in conclusion.lines} if conclusion else {}
         lines: list[InvoiceLine] = []
         missing: list[int] = []
-        for index, item in enumerate(self._extraction.items):
+        for index, item in enumerate(items):
             alternatives: tuple[Category, ...] = ()
             if corrected := self._corrections.categories.get(index):
                 category = corrected
             elif match := matches.get(index):
                 category = match.category
+                # The benefit is the one judgement left to the provider. If the policy wording
+                # points elsewhere, both readings go to a person and no amount is proposed.
+                named = categories_named_by(policy, item.description)
+                doubts = () if not named or category in (*named, Category.UNKNOWN) else named
                 alternatives = tuple(
-                    dict.fromkeys(a for a in match.alternatives if a not in (category, Category.UNKNOWN))
+                    dict.fromkeys(
+                        a for a in (*match.alternatives, *doubts) if a not in (category, Category.UNKNOWN)
+                    )
                 )
             else:
                 category = Category.UNKNOWN
                 missing.append(index)
             lines.append(InvoiceLine(**item.model_dump(), category=category, alternatives=alternatives))
         return tuple(lines), missing
-
-    def _header_provider(self) -> str | None:
-        return self._extraction.header.provider_name if self._extraction else None
 
     def _hand_over_after_outage(self) -> Step:
         self._review.append(ReviewReason.MODEL_UNAVAILABLE)
@@ -472,7 +491,7 @@ class Analysis:
             None,
             Explanation(
                 text="The document could not be read because the provider is unavailable. "
-                "Nothing was decided. Run the analysis again or handle the claim by hand.",
+                "Nothing was decided. Run the analysis again.",
                 clauses=(),
             ),
         )
@@ -545,17 +564,24 @@ def _outcome_summary(assessment: Assessment) -> str:
 
 def _match_summary(line: InvoiceLine, policy: Policy) -> str:
     names = " or ".join(c.value.replace("_", " ") for c in (line.category, *line.alternatives))
-    benefit = policy.benefit(line.category)
-    clause = "5.1" if line.category in policy.excluded_categories else benefit.clause if benefit else None
+    clause = _clause_for(line.category, policy)
     where = f" (§{clause})" if clause and not line.alternatives else ""
     return f"“{line.description}” matched to {names}{where}"
+
+
+def _clause_for(category: Category, policy: Policy) -> str | None:
+    if category in policy.excluded_categories:
+        return "5.1"
+    benefit = policy.benefit(category)
+    return benefit.clause if benefit else None
 
 
 def _reply_summary(value: object) -> str:
     match value:
         case Extraction():
             read = sum(v is not None for _, v in value.header)
-            return f"Read {read} of 6 header fields and {len(value.items)} line items."
+            total = len(InvoiceHeader.model_fields)
+            return f"Read {read} of {total} header fields and {len(value.items)} line items."
         case UseTool():
             return f"Asked for {value.tool}" + (f": “{value.query}”." if value.query else ".")
         case Conclude():

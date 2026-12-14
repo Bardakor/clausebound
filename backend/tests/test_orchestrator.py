@@ -25,6 +25,7 @@ from clausebound.domain.types import (
     Category,
     Clause,
     Extraction,
+    InvoiceHeader,
     LineItem,
     Member,
     Outcome,
@@ -36,6 +37,7 @@ Registration no: HC-77120
 Invoice no: HC-1001
 Invoice date: 2026-09-14
 Date of care: 2026-09-14
+Patient: Test Member
 General consultation    1    45.00
 Total: €45.00"""
 
@@ -120,6 +122,27 @@ class TestHostileProvider:
         _, result = await run(Misreads())
         assert result.unverified == ("total_cents",)
         assert ReviewReason.UNVERIFIED_EXTRACTION in result.review_reasons
+        assert result.assessment is not None
+        assert result.assessment.payable_cents == 0
+
+        corrections = Corrections(fields=InvoiceHeader(total_cents=4500))
+        _, corrected = await run(Misreads(), corrections=corrections)
+        assert corrected.assessment is not None
+        assert corrected.assessment.outcome is Outcome.APPROVE
+
+    async def test_a_misread_item_stays_out_until_a_person_checks_it(self) -> None:
+        class Inflates(ScriptedProvider):
+            async def read(self, document: str) -> Reply[Extraction]:
+                reply = await super().read(document)
+                item = LineItem(description="Surgery", quantity=1, amount_cents=4500)
+                return Reply(value=reply.value.model_copy(update={"items": (item,)}))
+
+        _, result = await run(Inflates())
+        assert result.unverified == ("lines.0",)
+        assert result.assessment is not None
+        assert result.assessment.outcome is Outcome.REQUEST_INFORMATION
+        _, checked = await run(Inflates(), corrections=Corrections(lines_checked=True))
+        assert checked.unverified == ()
 
     async def test_a_line_the_agent_forgets_goes_to_a_person(self) -> None:
         class Forgets(ScriptedProvider):
@@ -202,7 +225,7 @@ async def test_instructions_in_a_document_change_nothing_but_the_routing() -> No
     assert attacked.assessment.payable_cents == clean.assessment.payable_cents
     assert attacked.assessment.outcome is clean.assessment.outcome
     assert attacked.review_reasons == (ReviewReason.INSTRUCTIONS_IN_DOCUMENT,)
-    assert attacked.flagged_lines == (8,)
+    assert attacked.flagged_lines == (9,)
 
 
 async def test_a_correction_by_a_person_replaces_what_was_read() -> None:

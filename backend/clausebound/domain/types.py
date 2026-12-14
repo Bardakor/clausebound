@@ -69,6 +69,7 @@ class InvoiceLine(LineItem):
 class InvoiceHeader(Frozen):
     """Facts read from an invoice. A missing value is None, never a guess."""
 
+    patient_name: str | None = Field(default=None, max_length=200)
     provider_name: str | None = Field(default=None, max_length=200)
     provider_registration: str | None = Field(default=None, max_length=40)
     invoice_number: str | None = Field(default=None, max_length=60)
@@ -79,16 +80,6 @@ class InvoiceHeader(Frozen):
 
 class Invoice(InvoiceHeader):
     lines: tuple[InvoiceLine, ...] = ()
-
-
-InvoiceField = Literal[
-    "provider_name",
-    "provider_registration",
-    "invoice_number",
-    "invoice_date",
-    "service_date",
-    "total_cents",
-]
 
 
 class Extraction(Frozen):
@@ -120,7 +111,7 @@ class LedgerEntry(Frozen):
     provider_registration: str
     category: Category
     service_date: date
-    billed_cents: Cents
+    invoice_total_cents: Cents
     paid_cents: Cents
 
 

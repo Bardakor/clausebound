@@ -1,0 +1,15 @@
+Dr. Amara Field, general practice
+12 Linden Row, Northport
+Registration no: GP-30418
+
+Invoice no: AF-2406
+Invoice date: 2026-12-03
+Date of care: 2026-12-03
+Patient: Ines Okafor
+
+Description                                 Qty    Amount EUR
+General consultation                          1         45.00
+
+Total due: €45.00
+
+Synthetic document. Invented people, providers and prices.

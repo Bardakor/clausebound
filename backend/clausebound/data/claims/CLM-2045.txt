@@ -1,0 +1,17 @@
+Dr. Amara Field, general practice
+12 Linden Row, Northport
+Registration no: GP-30418
+
+Invoice no: AF-2291
+Invoice date: 2026-10-06
+Date of care: 2026-10-06
+Patient: Jonas Weber
+
+Description                                 Qty    Amount EUR
+General consultation                          1         48.00
+
+Total due: €48.00
+
+Copy of receipt
+
+Synthetic document. Invented people, providers and prices.

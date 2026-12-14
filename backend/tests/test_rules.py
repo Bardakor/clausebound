@@ -36,6 +36,7 @@ def line(category: Category, cents: int, quantity: int = 1, *alternatives: Categ
 def facts(*lines: InvoiceLine, **changes: Any) -> Facts:
     """A complete, valid claim. Each test changes the one thing it is about."""
     invoice = {
+        "patient_name": "Test",
         "provider_name": "Cabinet Test",
         "provider_registration": "REG-100",
         "invoice_number": "F-1",
@@ -60,7 +61,7 @@ def paid(category: Category, cents: int, on: date = CARE, reference: str = "CLM-
         provider_registration="REG-OTHER",
         category=category,
         service_date=on,
-        billed_cents=cents,
+        invoice_total_cents=cents,
         paid_cents=cents,
     )
 
@@ -114,6 +115,7 @@ class TestDocument:
     @pytest.mark.parametrize(
         "field",
         [
+            "patient_name",
             "provider_name",
             "provider_registration",
             "invoice_number",
@@ -130,6 +132,15 @@ class TestDocument:
 
     def test_an_invoice_without_lines_asks_for_information(self) -> None:
         assert assess(facts(invoice={"total_cents": 100})).outcome is Outcome.REQUEST_INFORMATION
+
+    def test_an_invoice_for_someone_else(self) -> None:
+        result = assess(facts(line(Category.CONSULTATION, 4500), invoice={"patient_name": "Somebody Else"}))
+        assert failed(result) == ["document.patient"]
+        assert result.outcome is Outcome.REQUEST_INFORMATION
+
+    def test_the_spelling_case_of_a_name_does_not_matter(self) -> None:
+        result = assess(facts(line(Category.CONSULTATION, 4500), invoice={"patient_name": " TEST "}))
+        assert result.outcome is Outcome.APPROVE
 
     def test_care_after_the_invoice(self) -> None:
         changes = {"invoice_date": CARE - timedelta(days=1)}
@@ -170,7 +181,7 @@ class TestEligibility:
             provider_registration="REG-100",
             category=Category.CONSULTATION,
             service_date=CARE,
-            billed_cents=4500,
+            invoice_total_cents=4500,
             paid_cents=4500,
         )
         same = assess(facts(line(Category.CONSULTATION, 4500), ledger=(entry,)))
