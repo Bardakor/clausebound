@@ -106,7 +106,8 @@ erDiagram
 
 One Vercel project with two [services](https://vercel.com/docs/services) on one origin: the static
 interface, and FastAPI under `/api`. One origin means no CORS and a plain `HttpOnly` cookie. Postgres is
-external. See [`vercel.json`](vercel.json).
+external and must be in the same region as the API, Frankfurt, because one page load makes several
+queries. See [`vercel.json`](vercel.json).
 
 ## Decisions
 
