@@ -200,3 +200,5 @@ pnpm e2e                              # journeys, accessibility and layout, on d
 ## Licence
 
 [MIT](LICENSE). Made by [Liam Abourousse](https://bardakor.github.io).
+
+Designed and directed by Liam Abourousse, written with a coding agent (Claude Code).
