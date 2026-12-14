@@ -1,0 +1,56 @@
+[project]
+name = "clausebound"
+version = "0.1.0"
+description = "An auditable AI workflow for health insurance claims. Synthetic data only."
+license = "MIT"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20",
+    "fastapi>=0.168",
+    "psycopg[binary]>=3.3",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.0",
+    "sqlalchemy[asyncio]>=2.1",
+]
+
+[project.optional-dependencies]
+# Only needed to run against a real model. The public demo does not install it.
+live = ["pydantic-ai-slim[openai]>=2.81"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "hypothesis>=6.173.3",
+    "mypy>=2.4",
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "uvicorn>=0.57",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["clausebound"]
+
+[tool.ruff]
+line-length = 108
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "S", "PT"]
+ignore = ["RUF001", "RUF002"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S106"]
+
+[tool.mypy]
+strict = true
+packages = ["clausebound"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+anyio_mode = "auto"

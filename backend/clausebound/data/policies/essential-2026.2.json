@@ -1,0 +1,137 @@
+{
+  "code": "ESS",
+  "name": "Meridian Essential",
+  "version": "2026.2",
+  "effective_from": "2026-07-01",
+  "effective_to": null,
+  "submission_deadline_days": 365,
+  "review_threshold_cents": 50000,
+  "clauses": [
+    {
+      "ref": "2.1",
+      "title": "Active cover",
+      "topic": "coverage",
+      "text": "Care is reimbursed only if the member's cover is active on the date of care."
+    },
+    {
+      "ref": "2.2",
+      "title": "Submission deadline",
+      "topic": "deadline",
+      "text": "A claim must be submitted within 365 days of the date of care."
+    },
+    {
+      "ref": "3.1",
+      "title": "Required information",
+      "topic": "document",
+      "text": "An invoice must show the provider's name and registration number, the invoice number, the invoice date, the date of care, an itemised description and the total."
+    },
+    {
+      "ref": "3.2",
+      "title": "Consistent dates and amounts",
+      "topic": "document",
+      "text": "The date of care cannot be later than the invoice date, the invoice date cannot be later than the submission date, and the items must add up to the total."
+    },
+    {
+      "ref": "3.3",
+      "title": "One reimbursement per treatment",
+      "topic": "duplicate",
+      "text": "The same treatment is reimbursed once. A second claim for the same member, provider, date of care and amount is a duplicate."
+    },
+    {
+      "ref": "4.1",
+      "title": "Medical consultations",
+      "topic": "benefit",
+      "text": "Consultations are reimbursed at 100% of the amount billed, up to €50 per visit."
+    },
+    {
+      "ref": "4.2",
+      "title": "Physiotherapy",
+      "topic": "benefit",
+      "text": "Physiotherapy by a registered physiotherapist is reimbursed at 80% of the amount billed, up to €40 per session and €480 per calendar year. A prescription is required."
+    },
+    {
+      "ref": "4.3",
+      "title": "Osteopathy and manual therapy",
+      "topic": "benefit",
+      "text": "Osteopathy and other manual therapy is reimbursed at 100% of the amount billed, up to €30 per session and €120 per calendar year."
+    },
+    {
+      "ref": "4.4",
+      "title": "Optical",
+      "topic": "benefit",
+      "text": "Prescription glasses and lenses are reimbursed at 100% of the amount billed, up to €200 per calendar year. A prescription is required."
+    },
+    {
+      "ref": "4.5",
+      "title": "Dental care",
+      "topic": "benefit",
+      "text": "Routine and conservative dental care is reimbursed at 80% of the amount billed, up to €600 per calendar year."
+    },
+    {
+      "ref": "4.6",
+      "title": "Dental prosthetics",
+      "topic": "benefit",
+      "text": "Crowns, bridges and implants are reimbursed at 70% of the amount billed, up to €900 per calendar year, after 90 days of continuous cover."
+    },
+    {
+      "ref": "5.1",
+      "title": "Exclusions",
+      "topic": "exclusion",
+      "text": "Cosmetic treatment, including teeth whitening, non-corrective sunglasses and fitness memberships are not reimbursed."
+    },
+    {
+      "ref": "6.1",
+      "title": "Second look",
+      "topic": "review",
+      "text": "A reimbursement above €500, a refusal, or a claim that fits more than one benefit must be examined by a claims specialist."
+    }
+  ],
+  "benefits": [
+    {
+      "category": "consultation",
+      "clause": "4.1",
+      "rate_percent": 100,
+      "unit_cap_cents": 5000
+    },
+    {
+      "category": "physiotherapy",
+      "clause": "4.2",
+      "rate_percent": 80,
+      "unit_cap_cents": 4000,
+      "annual_cap_cents": 48000,
+      "prescription_required": true
+    },
+    {
+      "category": "osteopathy",
+      "clause": "4.3",
+      "rate_percent": 100,
+      "unit_cap_cents": 3000,
+      "annual_cap_cents": 12000
+    },
+    {
+      "category": "optical",
+      "clause": "4.4",
+      "rate_percent": 100,
+      "annual_cap_cents": 20000,
+      "prescription_required": true
+    },
+    {
+      "category": "dental_care",
+      "clause": "4.5",
+      "rate_percent": 80,
+      "annual_cap_cents": 60000
+    },
+    {
+      "category": "dental_prosthetics",
+      "clause": "4.6",
+      "rate_percent": 70,
+      "annual_cap_cents": 90000,
+      "waiting_period_days": 90
+    }
+  ],
+  "excluded_categories": [
+    "cosmetic",
+    "sunglasses",
+    "fitness"
+  ]
+}
