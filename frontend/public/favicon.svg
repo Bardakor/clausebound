@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Clausebound</title>
+  <rect width="32" height="32" rx="7" fill="#1a2420" />
+  <rect x="6" y="17.5" width="20" height="7" rx="1" fill="#ffe566" />
+  <path d="M8 10h11M8 21h16" stroke="#edf1ee" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M8 21h16" stroke="#1a2420" stroke-width="2.6" stroke-linecap="round" />
+</svg>

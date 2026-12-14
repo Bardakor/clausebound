@@ -1,0 +1,154 @@
+@import "tailwindcss";
+@import "@fontsource-variable/schibsted-grotesk";
+@import "@fontsource/courier-prime/400.css";
+@import "@fontsource/courier-prime/700.css";
+
+/* A claims desk: printed paper on a grey-green desk.
+   Two colours have one job each. Marker shows evidence. Ink shows what a person did. */
+:root {
+  color-scheme: light dark;
+  --desk: light-dark(#edf1ee, #131816);
+  --sheet: light-dark(#ffffff, #1b211e);
+  --well: light-dark(#e4eae6, #0f1311);
+  --print: light-dark(#1a2420, #e6ece8);
+  --print-soft: light-dark(#4d5a53, #a9b5ae);
+  --print-faint: light-dark(#5f6c65, #8b9890);
+  --line: light-dark(rgb(26 36 32 / 0.12), rgb(230 236 232 / 0.12));
+  --line-strong: light-dark(rgb(26 36 32 / 0.5), rgb(230 236 232 / 0.45));
+  --ink: light-dark(#1f40b8, #9db2ff);
+  --on-ink: light-dark(#ffffff, #0f1730);
+  --marker: light-dark(#ffe566, rgb(255 222 70 / 0.3));
+  --ok: light-dark(#1b6b43, #7fd0a3);
+  --warn: light-dark(#8a4f00, #f0b860);
+  --stop: light-dark(#a8261c, #ff9d92);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-desk: var(--desk);
+  --color-sheet: var(--sheet);
+  --color-well: var(--well);
+  --color-print: var(--print);
+  --color-print-soft: var(--print-soft);
+  --color-print-faint: var(--print-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
+  --color-marker: var(--marker);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-stop: var(--stop);
+
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-typed: "Courier Prime", ui-monospace, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 1.15;
+  --text-3xl: 2.75rem;
+  --text-3xl--line-height: 1.05;
+
+  --radius-control: 6px;
+  --radius-sheet: 3px;
+  --ease-settle: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-mark: mark 420ms var(--ease-settle) both;
+  --animate-arrive: arrive 220ms var(--ease-settle) both;
+  --animate-write: write 700ms var(--ease-settle) both;
+
+  @keyframes mark {
+    from {
+      background-size: 0% 100%;
+    }
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes write {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--desk);
+    -webkit-font-smoothing: antialiased;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    @apply bg-desk font-sans text-base text-print;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button,
+  [role="button"],
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--print);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  ::selection {
+    background: var(--marker);
+    color: var(--print);
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@layer components {
+  /* Text inputs are inset, so they sit below the sheet. */
+  .field {
+    @apply block w-full rounded-control bg-well px-3 text-sm text-print ring-1 ring-line-strong ring-inset placeholder:text-print-faint;
+  }
+
+  select.field {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237b877f' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 1rem;
+  }
+
+  /* Highlighter. Drawn as a background so that it can be swept from left to right. */
+  .marked {
+    background: linear-gradient(var(--marker), var(--marker)) no-repeat left / 100% 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
