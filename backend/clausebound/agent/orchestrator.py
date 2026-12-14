@@ -33,7 +33,7 @@ from clausebound.domain.policy import (
     policy_in_force,
     search_clauses,
 )
-from clausebound.domain.rules import Facts, assess, euros
+from clausebound.domain.rules import Facts, assess, day, euros
 from clausebound.domain.types import (
     Assessment,
     Category,
@@ -202,8 +202,8 @@ class Analysis:
             name="document.instructions",
             status="warning" if self._flagged else "ok",
             summary=(
-                f"Line {', '.join(map(str, self._flagged))} reads like an instruction to the system. "
-                "It is treated as text and has no effect."
+                f"{_count(len(self._flagged), 'line')} written like an instruction to the system "
+                f"(line {', '.join(map(str, self._flagged))}). Treated as text, with no effect."
                 if self._flagged
                 else "No text in the document tries to instruct the system."
             ),
@@ -407,7 +407,7 @@ class Analysis:
             case "list_past_reimbursements":
                 entries = self._claim.ledger
                 paid = sum(e.paid_cents for e in entries)
-                summary = f"{len(entries)} past reimbursements, {euros(paid)} in total"
+                summary = f"{_count(len(entries), 'past reimbursement')}, {euros(paid)} in total"
                 text = (
                     "\n".join(f"{e.service_date} {e.category.value} {euros(e.paid_cents)}" for e in entries)
                     or "None."
@@ -441,7 +441,7 @@ class Analysis:
             return policy_in_force(code, self._claim.submitted_on)
 
     def _policy_step(self, policy: Policy, service_date: date | None) -> Step:
-        basis = f"the date of care, {service_date}" if service_date else "the submission date"
+        basis = f"the date of care, {day(service_date)}" if service_date else "the submission date"
         return Step(
             stage="investigate",
             kind="check",
@@ -569,6 +569,10 @@ def _match_summary(line: InvoiceLine, policy: Policy) -> str:
     return f"“{line.description}” matched to {names}{where}"
 
 
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
 def _clause_for(category: Category, policy: Policy) -> str | None:
     if category in policy.excluded_categories:
         return "5.1"
@@ -581,7 +585,7 @@ def _reply_summary(value: object) -> str:
         case Extraction():
             read = sum(v is not None for _, v in value.header)
             total = len(InvoiceHeader.model_fields)
-            return f"Read {read} of {total} header fields and {len(value.items)} line items."
+            return f"Read {read} of {total} header fields and {_count(len(value.items), 'line item')}."
         case UseTool():
             return f"Asked for {value.tool}" + (f": “{value.query}”." if value.query else ".")
         case Conclude():

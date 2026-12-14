@@ -1,10 +1,12 @@
 """Settings, read once from the environment. See .env.example."""
 
 from functools import cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_LOCAL_SECRET = SecretStr("local-development-only")
 
 
 class Settings(BaseSettings):
@@ -15,15 +17,23 @@ class Settings(BaseSettings):
         validation_alias="DATABASE_URL",
     )
     # Keys the hash of visitor addresses used for rate limiting. Addresses are never stored.
-    secret: SecretStr = SecretStr("local-development-only")
+    secret: SecretStr = _LOCAL_SECRET
     # Set on Vercel, where the platform sets the forwarding header itself.
     behind_proxy: bool = Field(default=False, validation_alias="VERCEL")
+
+    sessions_per_hour: int = Field(default=20, ge=1)
 
     provider: Literal["scripted", "live"] = "scripted"
     live_model: str = "anthropic/claude-haiku-5.5"
     live_api_key: SecretStr | None = None
     # A hard stop on paid calls, whatever the traffic.
     live_runs_per_day: int = Field(default=50, ge=0)
+
+    @model_validator(mode="after")
+    def refuse_the_local_secret_in_production(self) -> Self:
+        if self.behind_proxy and self.secret == _LOCAL_SECRET:
+            raise ValueError("Set CLAUSEBOUND_SECRET before deploying.")
+        return self
 
     @field_validator("database_url")
     @classmethod

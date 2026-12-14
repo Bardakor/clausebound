@@ -117,7 +117,7 @@ def assess(facts: Facts) -> Assessment:
         return conclude(Outcome.REJECT)
 
     lines = _price_lines(facts, document.service_date)
-    findings += [_line_finding(line) for line in lines]
+    findings += [_line_finding(line, facts.invoice.lines[line.index].description) for line in lines]
     payable = sum(line.payable_cents for line in lines)
 
     if payable == 0:
@@ -215,11 +215,13 @@ def _check_patient(facts: Facts) -> Finding:
 def _check_dates(facts: Facts, document: _DatedInvoice) -> Finding:
     problem = None
     if document.service_date > document.invoice_date:
-        problem = f"Care is dated {document.service_date}, after the invoice ({document.invoice_date})."
+        problem = (
+            f"Care is dated {day(document.service_date)}, after the invoice ({day(document.invoice_date)})."
+        )
     elif document.invoice_date > facts.submitted_on:
         problem = (
-            f"The invoice is dated {document.invoice_date}, after the claim was submitted "
-            f"({facts.submitted_on})."
+            f"The invoice is dated {day(document.invoice_date)}, after the claim was submitted "
+            f"({day(facts.submitted_on)})."
         )
     return Finding(
         rule="document.dates",
@@ -259,19 +261,17 @@ def _check_eligibility(facts: Facts, document: _DatedInvoice) -> list[Finding]:
 
 def _check_cover(facts: Facts, service_date: date) -> Finding:
     member = facts.member
-    active = member.cover_start <= service_date <= (member.cover_end or date.max)
-    ended = member.cover_end is not None and service_date > member.cover_end
+    if service_date < member.cover_start:
+        problem = f"Cover started on {day(member.cover_start)}, after the care on {day(service_date)}."
+    elif member.cover_end and service_date > member.cover_end:
+        problem = f"Cover ended on {day(member.cover_end)}, before the care on {day(service_date)}."
+    else:
+        problem = None
     return Finding(
         rule="coverage.active",
-        status="pass" if active else "fail",
+        status="fail" if problem else "pass",
         clause="2.1",
-        summary=(
-            f"Cover was active on {service_date}."
-            if active
-            else f"Cover ended on {member.cover_end}, before the care on {service_date}."
-            if ended
-            else f"Cover started on {member.cover_start}, after the care on {service_date}."
-        ),
+        summary=problem or f"Cover was active on {day(service_date)}.",
         fields=("service_date",),
     )
 
@@ -351,9 +351,9 @@ def _check_waiting_periods(facts: Facts, document: _DatedInvoice) -> list[Findin
                 status="pass" if served else "fail",
                 clause=benefit.clause,
                 summary=(
-                    f"{_label(line.category).capitalize()} is covered from {opens}, after "
+                    f"{_label(line.category).capitalize()} is covered from {day(opens)}, after "
                     f"{benefit.waiting_period_days} days of cover. Care was on "
-                    f"{document.service_date}."
+                    f"{day(document.service_date)}."
                 ),
                 fields=("service_date",),
             )
@@ -400,12 +400,18 @@ def _price(index: int, line: InvoiceLine, benefit: Benefit, spent: int) -> LineR
         cap = benefit.unit_cap_cents * line.quantity
         if payable > cap:
             payable, limited_by = cap, "unit_cap"
-            steps.append(f"capped at {line.quantity} × {euros(benefit.unit_cap_cents)}")
+            times = f"{line.quantity} × " if line.quantity > 1 else ""
+            steps.append(f"limited to {times}{euros(benefit.unit_cap_cents)}")
     if benefit.annual_cap_cents is not None:
         left = max(benefit.annual_cap_cents - spent, 0)
         if payable > left:
             payable, limited_by = left, "annual_cap"
-            steps.append(f"{euros(left)} left of the {euros(benefit.annual_cap_cents)} yearly limit")
+            yearly = f"{euros(benefit.annual_cap_cents)} yearly limit"
+            steps.append(
+                f"limited to the {euros(left)} left of the {yearly}"
+                if left
+                else f"but the {yearly} is used up"
+            )
     return LineResult.model_validate(
         {
             "index": index,
@@ -427,12 +433,12 @@ _LINE_STATUS: dict[str, FindingStatus] = {
 }
 
 
-def _line_finding(line: LineResult) -> Finding:
+def _line_finding(line: LineResult, description: str) -> Finding:
     return Finding(
         rule="benefit.covered" if line.limited_by == "excluded" else "benefit.amount",
         status=_LINE_STATUS[line.limited_by],
         clause=line.clause,
-        summary=f"{line.calculation}.",
+        summary=f"{description}: {line.calculation}.",
         fields=(f"lines.{line.index}",),
     )
 
@@ -478,6 +484,10 @@ def _failed(findings: Sequence[Finding]) -> bool:
 
 def _label(category: Category) -> str:
     return category.value.replace("_", " ")
+
+
+def day(value: date) -> str:
+    return f"{value.day} {value:%b %Y}"
 
 
 def euros(cents: int) -> str:

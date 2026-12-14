@@ -124,7 +124,7 @@ def plain_explanation(assessment: Assessment) -> Explanation:
         Outcome.ESCALATE: "A person has to decide which benefit applies.",
     }[assessment.outcome]
     decisive = [f.summary for f in assessment.findings if f.status in ("fail", "attention")]
-    reasons = decisive or [f"{line.calculation}." for line in assessment.lines]
+    reasons = decisive or ["Every check passed and no limit was reached."]
     return Explanation(text=" ".join([opening, *reasons])[:700], clauses=assessment.clauses)
 
 

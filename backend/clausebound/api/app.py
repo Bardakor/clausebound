@@ -144,7 +144,7 @@ async def open_session(
     if clausebound_workspace and not fresh:
         workspace = await find_workspace(db, clausebound_workspace)
     if workspace is None:
-        await consume(db, f"session:{who}", limit=20, window=HOUR)
+        await consume(db, f"session:{who}", limit=settings().sessions_per_hour, window=HOUR)
         workspace = await create_workspace(db)
         response.set_cookie(
             COOKIE,
