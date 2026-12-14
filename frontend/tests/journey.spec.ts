@@ -135,3 +135,17 @@ test('the example on the first page is what the demo really answers', async ({ p
   expect(claim.summary).toBe(example.summary)
   expect(claim.amounts).toEqual(expect.arrayContaining(example.amounts))
 })
+
+test('the pages that need no workspace open without one', async ({ page }) => {
+  await page.route('**/api/session', (route) => route.abort())
+  for (const [path, heading] of [
+    ['/policies', 'Policies'],
+    ['/evaluation', 'Evaluation'],
+    ['/how-it-works', 'How it works'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+  }
+  await page.goto('/claims')
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})

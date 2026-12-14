@@ -47,14 +47,20 @@ export function AppLayout() {
         tabIndex={-1}
         className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 outline-none sm:px-8"
       >
-        {/* Every page needs a workspace, so nothing is requested before there is one. */}
-        <Loaded query={workspace} what="your workspace">
-          {() => <Outlet />}
-        </Loaded>
+        <Outlet />
       </main>
       {workspace.data && <Notice {...workspace.data} />}
       <ScrollRestoration />
     </div>
+  )
+}
+
+/** Claims live in a visitor's workspace, so nothing about them is requested before there is one. */
+export function WithWorkspace() {
+  return (
+    <Loaded query={useQuery(session)} what="your workspace">
+      {() => <Outlet />}
+    </Loaded>
   )
 }
 
