@@ -182,6 +182,8 @@ pnpm e2e                              # journeys, accessibility and layout, on d
 ## Known limitations
 
 - The public demo does not call a model, and no evaluation of a real model is published.
+- The interface shows the steps one by one so that they can be read. The durations it reports are the real ones, often
+  under a millisecond, because a script is fast.
 - Plain text only. Reading a photo or a PDF is a separate problem, and the evidence check would need positions on the
   page instead of lines.
 - One signature, no accounts and no roles.
