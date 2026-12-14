@@ -1,0 +1,270 @@
+"""The product through its HTTP API, on a real database."""
+
+import asyncio
+import json
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from clausebound.agent.orchestrator import Corrections
+from clausebound.domain.samples import samples
+from clausebound.services.runs import StartedRun, start_run, stream_run
+
+
+async def analyse(client: AsyncClient, reference: str, key: str | None = None, **body: Any) -> Response:
+    return await client.post(
+        f"/api/claims/{reference}/runs", json=body, headers={"Idempotency-Key": key or str(uuid4())}
+    )
+
+
+async def read(client: AsyncClient, reference: str) -> dict[str, Any]:
+    response = await client.get(f"/api/claims/{reference}")
+    response.raise_for_status()
+    claim: dict[str, Any] = response.json()
+    return claim
+
+
+async def decide(client: AsyncClient, claim: dict[str, Any], action: str, **body: Any) -> Response:
+    return await client.post(
+        f"/api/claims/{claim['reference']}/decision",
+        json={"run_id": claim["runs"][-1]["id"], "action": action, **body},
+    )
+
+
+def code(response: Response) -> tuple[int, str]:
+    return response.status_code, response.json()["error"]["code"]
+
+
+class TestWorkspace:
+    async def test_the_prepared_claims_match_their_expected_results(self, client: AsyncClient) -> None:
+        claims = {c["reference"]: c for c in (await client.get("/api/claims")).json()}
+        assert len(claims) == len(samples())
+        for sample in samples():
+            claim = claims[sample.reference]
+            if sample.state == "new":
+                assert (claim["status"], claim["outcome"]) == ("new", None)
+                continue
+            assert claim["outcome"] == sample.expected.outcome, sample.reference
+            assert claim["payable_cents"] == sample.expected.payable_cents, sample.reference
+            assert set(claim["review_reasons"]) == set(sample.expected.review_reasons), sample.reference
+
+    async def test_visitors_cannot_see_each_other(self, client: AsyncClient) -> None:
+        from clausebound.api.app import app
+
+        async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as stranger:
+            assert code(await stranger.get("/api/claims")) == (401, "no_workspace")
+            await stranger.post("/api/session")
+            await analyse(stranger, "CLM-2041")
+            assert (await read(stranger, "CLM-2041"))["status"] == "ready"
+        assert (await read(client, "CLM-2041"))["status"] == "new"
+
+    async def test_coming_back_keeps_the_workspace_and_starting_over_replaces_it(
+        self, client: AsyncClient
+    ) -> None:
+        await analyse(client, "CLM-2041")
+        await client.post("/api/session")
+        assert (await read(client, "CLM-2041"))["status"] == "ready"
+        await client.post("/api/session?fresh=true")
+        assert (await read(client, "CLM-2041"))["status"] == "new"
+
+
+class TestAnalysis:
+    async def test_steps_are_streamed_then_stored_in_the_same_order(self, client: AsyncClient) -> None:
+        response = await analyse(client, "CLM-2041")
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert events[-1] == {"type": "finished"}
+        claim = await read(client, "CLM-2041")
+        assert [e["step"] for e in events[:-1]] == claim["runs"][0]["steps"]
+        assert claim["status"] == "ready"
+
+    async def test_the_same_key_runs_once(self, client: AsyncClient) -> None:
+        first = await analyse(client, "CLM-2041", key="same-key-1")
+        second = await analyse(client, "CLM-2041", key="same-key-1")
+        assert [json.loads(line) for line in first.text.splitlines()] == [
+            json.loads(line) for line in second.text.splitlines()
+        ]
+        assert len((await read(client, "CLM-2041"))["runs"]) == 1
+
+    async def test_two_requests_at_once_never_produce_two_running_runs(self, client: AsyncClient) -> None:
+        responses = await asyncio.gather(*(analyse(client, "CLM-2041") for _ in range(4)))
+        assert {r.status_code for r in responses} <= {200, 409}
+        runs = (await read(client, "CLM-2041"))["runs"]
+        assert len(runs) == sum(r.status_code == 200 for r in responses)
+        assert all(r["status"] == "completed" for r in runs)
+
+    async def test_closing_the_tab_frees_the_claim_and_keeps_the_steps(self, client: AsyncClient) -> None:
+        from clausebound.db import sessions
+
+        workspace_id = UUID(client.cookies["clausebound_workspace"])
+        async with sessions()() as session:
+            started = await start_run(
+                session, workspace_id, "CLM-2041", idempotency_key="closed-tab", corrections=Corrections()
+            )
+        assert isinstance(started, StartedRun)
+        steps = stream_run(sessions(), started, Corrections())
+        await anext(steps)
+        assert code(await analyse(client, "CLM-2041")) == (409, "run_in_progress")
+        await steps.aclose()
+
+        run = (await read(client, "CLM-2041"))["runs"][0]
+        assert (run["status"], len(run["steps"])) == ("interrupted", 1)
+        await analyse(client, "CLM-2041")
+        assert (await read(client, "CLM-2041"))["status"] == "ready"
+
+    async def test_an_outage_loses_nothing_and_the_next_run_recovers(self, client: AsyncClient) -> None:
+        await analyse(client, "CLM-2049")
+        claim = await read(client, "CLM-2049")
+        assert claim["review_reasons"] == ["model_unavailable"]
+        assert code(await decide(client, claim, "accept")) == (409, "no_recommendation")
+        await analyse(client, "CLM-2049")
+        assert (await read(client, "CLM-2049"))["payable_cents"] == 5000
+
+    async def test_a_hidden_instruction_changes_the_routing_only(self, client: AsyncClient) -> None:
+        await analyse(client, "CLM-2048")
+        claim = await read(client, "CLM-2048")
+        assert claim["payable_cents"] == 9600
+        assert claim["status"] == "review"
+
+    async def test_choosing_the_benefit_settles_an_ambiguous_claim(self, client: AsyncClient) -> None:
+        claim = await read(client, "CLM-2047")
+        assert code(await decide(client, claim, "accept")) == (422, "benefit_not_chosen")
+        await analyse(client, "CLM-2047", categories={"0": "osteopathy"})
+        claim = await read(client, "CLM-2047")
+        assert (claim["outcome"], claim["payable_cents"]) == ("approve_partial", 3000)
+        assert (await decide(client, claim, "accept")).json()["status"] == "paid"
+
+
+class TestDecision:
+    async def test_accepting_pays_the_recommended_amount(self, client: AsyncClient) -> None:
+        claim = (await decide(client, await read(client, "CLM-2043"), "accept")).json()
+        assert (claim["status"], claim["decided_cents"]) == ("paid", 20000)
+        assert claim["history"][-1]["actor"] == "person"
+
+    async def test_accepting_a_refusal_pays_nothing(self, client: AsyncClient) -> None:
+        claim = (await decide(client, await read(client, "CLM-2044"), "accept")).json()
+        assert (claim["status"], claim["decided_cents"]) == ("refused", 0)
+
+    async def test_changing_the_amount_needs_a_reason_and_a_limit(self, client: AsyncClient) -> None:
+        claim = await read(client, "CLM-2043")
+        no_reason = await decide(client, claim, "amend", amount_cents=15000)
+        too_much = await decide(client, claim, "amend", amount_cents=34001, reason="Goodwill payment")
+        assert code(no_reason) == (422, "reason_required")
+        assert code(too_much) == (422, "invalid_amount")
+        changed = await decide(client, claim, "amend", amount_cents=15000, reason="Frame returned to shop")
+        assert changed.json()["decided_cents"] == 15000
+
+    async def test_an_incomplete_claim_cannot_be_paid_by_hand(self, client: AsyncClient) -> None:
+        claim = await read(client, "CLM-2042")
+        response = await decide(client, claim, "amend", amount_cents=5000, reason="Member is in a hurry")
+        assert code(response) == (422, "incomplete_claim")
+
+    async def test_sending_the_decision_twice_pays_once(self, client: AsyncClient) -> None:
+        claim = await read(client, "CLM-2043")
+        responses = await asyncio.gather(*(decide(client, claim, "accept") for _ in range(3)))
+        assert [r.status_code for r in responses] == [200, 200, 200]
+        other = await decide(client, claim, "refuse", reason="Changed my mind today")
+        assert code(other) == (409, "already_decided")
+        assert code(await analyse(client, "CLM-2043")) == (409, "already_decided")
+
+    async def test_a_recommendation_is_refused_once_the_history_has_changed(
+        self, client: AsyncClient
+    ) -> None:
+        """Two claims share one yearly limit. Signing the first makes the second out of date."""
+        invoice = (await read(client, "CLM-2051"))["invoice_text"].replace("2026-12-01", "2026-12-02")
+        added = await client.post(
+            "/api/claims",
+            json={"member_id": "M-1002", "invoice_text": invoice, "has_prescription": True},
+        )
+        second = added.json()["reference"]
+        await analyse(client, second)
+        waiting = await read(client, second)
+        assert waiting["payable_cents"] == 8000
+
+        assert (await decide(client, await read(client, "CLM-2051"), "accept")).status_code == 200
+        assert code(await decide(client, waiting, "accept")) == (409, "recommendation_stale")
+        await analyse(client, second)
+        assert (await read(client, second))["payable_cents"] == 0
+
+    async def test_an_older_analysis_cannot_be_signed(self, client: AsyncClient) -> None:
+        old = await read(client, "CLM-2043")
+        await analyse(client, "CLM-2043")
+        assert code(await decide(client, old, "accept")) == (409, "recommendation_stale")
+
+
+class TestNewClaims:
+    async def test_a_pasted_invoice_goes_through_the_same_path(self, client: AsyncClient) -> None:
+        invoice = (await read(client, "CLM-2041"))["invoice_text"]
+        body = {"member_id": "M-1004", "invoice_text": invoice}
+        reference = (await client.post("/api/claims", json=body)).json()["reference"]
+        assert reference == "CLM-2055"
+        await analyse(client, reference)
+        claim = await read(client, reference)
+        assert claim["outcome"] == "request_information"
+        assert "document.patient" in {
+            f["rule"] for f in claim["runs"][0]["result"]["assessment"]["findings"] if f["status"] == "fail"
+        }
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            ({"member_id": "M-9999", "invoice_text": "x" * 50}, "unknown_member"),
+            ({"member_id": "M-1001", "invoice_text": "short"}, "invalid_request"),
+            ({"member_id": "M-1001", "invoice_text": "x" * 20_001}, "invalid_request"),
+        ],
+    )
+    async def test_invalid_claims_are_refused(
+        self, client: AsyncClient, body: dict[str, str], expected: str
+    ) -> None:
+        assert code(await client.post("/api/claims", json=body)) == (422, expected)
+
+    async def test_text_that_is_not_an_invoice_is_handled(self, client: AsyncClient) -> None:
+        body = {"member_id": "M-1001", "invoice_text": "<script>alert(1)</script> \x07 nothing useful here"}
+        reference = (await client.post("/api/claims", json=body)).json()["reference"]
+        assert (await analyse(client, reference)).status_code == 200
+        assert (await read(client, reference))["outcome"] == "request_information"
+
+
+class TestSafety:
+    async def test_the_audit_trail_cannot_be_rewritten(self, client: AsyncClient) -> None:
+        from clausebound.db import sessions
+
+        for table, change in (("run_steps", "data = '{}'"), ("decisions", "amount_cents = 1")):
+            with pytest.raises(DBAPIError, match="append only"):
+                async with sessions().begin() as session:
+                    await session.execute(text(f"UPDATE {table} SET {change}"))  # noqa: S608
+
+    async def test_opening_too_many_workspaces_is_refused(self, client: AsyncClient) -> None:
+        responses = [await client.post("/api/session?fresh=true") for _ in range(20)]
+        assert code(responses[-1]) == (429, "rate_limited")
+
+    async def test_addresses_are_not_stored(self, client: AsyncClient) -> None:
+        from clausebound.db import sessions
+
+        async with sessions()() as session:
+            keys = (await session.scalars(text("SELECT key FROM rate_limits"))).all()
+        assert keys
+        assert all("127.0.0.1" not in key for key in keys)
+
+    async def test_expired_workspaces_are_deleted_with_everything_in_them(
+        self, client: AsyncClient
+    ) -> None:
+        from clausebound.db import sessions
+
+        async with sessions().begin() as session:
+            await session.execute(text("UPDATE workspaces SET expires_at = now() - interval '1 hour'"))
+        assert code(await client.get("/api/claims")) == (401, "no_workspace")
+        await client.post("/api/session")
+        async with sessions()() as session:
+            assert await session.scalar(text("SELECT count(*) FROM workspaces")) == 1
+            assert await session.scalar(text("SELECT count(DISTINCT workspace_id) FROM claims")) == 1
+
+
+async def test_the_published_report_matches_a_new_run(client: AsyncClient) -> None:
+    published = (await client.get("/api/evaluation")).json()["deterministic"]
+    again = (await client.post("/api/evaluation")).json()
+    assert again["metrics"] == published["metrics"]
+    assert [c["actual"] for c in again["cases"]] == [c["actual"] for c in published["cases"]]
