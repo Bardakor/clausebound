@@ -13,7 +13,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "screenshots": "node scripts/screenshots.ts",
-    "api": "pnpm --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 dlx openapi-typescript openapi.json -o src/api/schema.d.ts"
+    "api": "uv run --project ../backend python -m clausebound.api > openapi.json && pnpm --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 dlx openapi-typescript openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
