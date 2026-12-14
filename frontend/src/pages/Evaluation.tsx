@@ -17,7 +17,7 @@ export function Component() {
   return (
     <Page
       title="Evaluation"
-      lead="Invented claims with an expected answer written by hand from the policy. They run through the same code as the demo."
+      lead="Invented claims with an expected answer worked out from the policy. They run through the same code as the demo."
       actions={
         <Button look="plain" disabled={again.isPending} onClick={() => again.mutate()}>
           {again.isPending ? 'Running…' : 'Run it again now'}
