@@ -28,6 +28,7 @@ export function Recommendation({
           </span>
         )}
       </h2>
+      {assessment && policy && <Unpaid assessment={assessment} policy={policy} />}
       <p className="mt-3 max-w-prose">{explanation.text}</p>
       {review_reasons.length > 0 && (
         <ul className="mt-4 space-y-1">
@@ -51,6 +52,40 @@ export function Recommendation({
 
 type Parts = { assessment: Schemas['Assessment']; policy: Policy; onPoint: Point }
 
+/** What part of the bill is not paid, and the clause that says so. Written by code from each line's limit. */
+function Unpaid({ assessment, policy }: Omit<Parts, 'onPoint'>) {
+  const { outcome, billed_cents, payable_cents, lines } = assessment
+  const missing = billed_cents - payable_cents
+  if ((outcome !== 'approve' && outcome !== 'approve_partial') || missing <= 0) return null
+  const reasons = new Set(
+    lines.filter((line) => line.payable_cents < line.billed_cents).flatMap((line) => why(line, policy)),
+  )
+  return (
+    <p className="mt-2 max-w-prose">
+      <strong>{euros(missing)} not paid.</strong> {[...reasons].join(' ')}
+    </p>
+  )
+}
+
+function why(line: Schemas['LineResult'], policy: Policy): string[] {
+  if (line.limited_by === 'excluded') return [`${line.calculation}.`]
+  const benefit = policy.benefits.find((b) => b.clause === line.clause && b.category === line.category)
+  if (!benefit) return [`${line.calculation}.`]
+  const title = policy.clauses.find((c) => c.ref === line.clause)?.title
+  const clause = title ? `§${line.clause} ${title}` : `§${line.clause}`
+  const reasons: string[] = []
+  if (benefit.rate_percent < 100) {
+    reasons.push(`${clause} pays ${benefit.rate_percent}% of the amount billed.`)
+  }
+  if (line.limited_by === 'unit_cap' && benefit.unit_cap_cents != null) {
+    reasons.push(`${clause} pays at most ${euros(benefit.unit_cap_cents)} per treatment.`)
+  }
+  if (line.limited_by === 'annual_cap' && benefit.annual_cap_cents != null) {
+    reasons.push(`The ${euros(benefit.annual_cap_cents)} yearly limit of ${clause} is reached.`)
+  }
+  return reasons.length ? reasons : [`${line.calculation}.`]
+}
+
 /** The policy, with the arithmetic written under the clause that allows it. */
 function Calculation({ result, assessment, policy, onPoint }: Parts & { result: Result }) {
   const clauses = [...new Set(assessment.lines.map((line) => line.clause))]
@@ -70,7 +105,9 @@ function Calculation({ result, assessment, policy, onPoint }: Parts & { result: 
                 <Fact fields={[`lines.${line.index}`]} onPoint={onPoint}>
                   <span className="flex items-baseline justify-between gap-4">
                     <span>{result.invoice?.lines[line.index]?.description}</span>
-                    <span className="font-semibold">{euros(line.payable_cents)}</span>
+                    <span className="font-semibold underline decoration-print-faint decoration-dotted underline-offset-4">
+                      {euros(line.payable_cents)}
+                    </span>
                   </span>
                   <span className="block text-sm text-print-soft">{line.calculation}.</span>
                 </Fact>

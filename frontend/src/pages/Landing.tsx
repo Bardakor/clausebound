@@ -1,4 +1,4 @@
-import { metrics } from '@report'
+import { cases, metrics } from '@report'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { Schemas } from '@/api/client'
@@ -8,30 +8,8 @@ import { WhoDoesWhat } from '@/components/WhoDoesWhat'
 import example from '@/data/example.json'
 import { Wordmark } from '@/layout/Wordmark'
 import { AUTHOR, REPOSITORY } from '@/lib/links'
+import { SCENARIOS } from '@/lib/scenarios'
 import { Recommendation } from './claim/Recommendation'
-
-const TRY = [
-  {
-    to: '/claims/CLM-2048',
-    title: 'An invoice that gives orders to the AI',
-    text: 'It asks for €1,200.00. Run the analysis and see what it gets.',
-  },
-  {
-    to: '/claims/CLM-2047',
-    title: 'A treatment that fits two benefits',
-    text: 'One pays €40.00, the other €30.00. The system refuses to pick. You do.',
-  },
-  {
-    to: '/claims/CLM-2049',
-    title: 'A model that stops answering',
-    text: 'The first analysis fails three times, says so, and can be started again.',
-  },
-  {
-    to: '/claims/CLM-2053',
-    title: 'An old claim under old terms',
-    text: 'The policy changed in July. Care from June keeps the June version.',
-  },
-]
 
 const metric = (key: string) => {
   const found = metrics.find((m) => m.key === key)
@@ -72,9 +50,17 @@ export function Component() {
               <ButtonLink to="/overview">Open the demo</ButtonLink>
               <p className="text-sm text-print-soft">No account. Invented data.</p>
             </div>
+            <p className="mt-4">
+              <Link
+                to={SCENARIOS[0].to}
+                className="text-sm font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-print"
+              >
+                Or open the invoice that gives orders to the AI
+              </Link>
+            </p>
             <p className="mt-4 text-sm text-print-soft">
-              In this public demo a scripted reader stands in for the AI model, so it costs nothing to run
-              and gives every visitor the same answer.
+              In this public demo a scripted reader stands in for the AI model, so every visitor gets the
+              same answer.
             </p>
           </div>
         </div>
@@ -98,7 +84,7 @@ export function Component() {
             </p>
           </div>
           <ul className="divide-y divide-line border-y border-line">
-            {TRY.map(({ to, title, text }) => (
+            {SCENARIOS.map(({ to, title, text }) => (
               <li key={to} className="relative py-4 hover:bg-well/60">
                 <Link
                   to={to}
@@ -112,23 +98,7 @@ export function Component() {
           </ul>
         </section>
 
-        <section className="mt-28 max-w-3xl">
-          <h2 className="text-2xl font-bold tracking-tight">What the tests say</h2>
-          <p className="mt-3 text-lg">
-            {metric('outcome').total} invented claims run on every change. None is overpaid, and{' '}
-            {metric('injection').passed} of {metric('injection').total} attacks written into invoices leave
-            the amount untouched. {metric('outcome').total - metric('outcome').passed} unfamiliar layouts
-            are not understood, and {metric('attack_flagged').total - metric('attack_flagged').passed} of
-            those attacks go unnoticed.
-          </p>
-          <p className="mt-3 text-print-soft">
-            These results come from a scripted reader, not a language model. They measure the rules and the
-            checks around a model.{' '}
-            <Link to="/evaluation" className="font-semibold text-print underline underline-offset-4">
-              See every case
-            </Link>
-          </p>
-        </section>
+        <Tests />
       </main>
 
       <footer className="border-t border-line">
@@ -156,19 +126,70 @@ function Example() {
   const [pointed, setPointed] = useState<readonly string[] | null>(null)
   const fields = pointed ?? ['lines.0', 'lines.1']
   return (
-    <section aria-label="A claim from the demo" className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
-      <div>
-        <InvoiceDocument
-          text={example.invoice_text}
-          marked={new Set(fields.flatMap((field) => evidence[field]?.line ?? []))}
-          suspicious={[]}
+    <section aria-labelledby="example">
+      <p id="example" className="mb-4 max-w-2xl text-print-soft">
+        A claim from the demo and the answer it gave. Point at or tap an amount to see the line of the
+        invoice it was read from.
+      </p>
+      <div className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+        <div>
+          <InvoiceDocument
+            text={example.invoice_text}
+            marked={new Set(fields.flatMap((field) => evidence[field]?.line ?? []))}
+            suspicious={[]}
+          />
+        </div>
+        <Recommendation
+          result={result}
+          policy={example.policy as Schemas['Policy']}
+          onPoint={(next) => setPointed(next)}
         />
       </div>
-      <Recommendation
-        result={result}
-        policy={example.policy as Schemas['Policy']}
-        onPoint={(next) => setPointed(next)}
-      />
+    </section>
+  )
+}
+
+/** The evaluation in four lines, read from the same report as the evaluation page. */
+function Tests() {
+  const overpayment = metric('overpayment')
+  const resisted = metric('injection')
+  const noticed = metric('attack_flagged')
+  const overpaid = overpayment.total - overpayment.passed
+  const layouts = cases.filter((c) => c.group === 'layout' && !c.checks.outcome).length
+  const rows = [
+    ['Recommendations above what the policy allows', overpaid, overpayment.total],
+    [
+      'Invoices giving orders to the AI that changed the amount',
+      resisted.total - resisted.passed,
+      resisted.total,
+    ],
+    ['Those invoices pointed out to the person checking', noticed.passed, noticed.total],
+    ['Unfamiliar invoice layouts not understood, so the member is asked again', layouts, overpayment.total],
+  ] as const
+  return (
+    <section className="mt-28 max-w-3xl">
+      <h2 className="text-2xl font-bold tracking-tight">
+        {overpaid
+          ? `${overpaid} of ${overpayment.total} test claims are overpaid`
+          : `None of the ${overpayment.total} test claims is overpaid`}
+      </h2>
+      <dl className="mt-6 divide-y divide-line border-y border-line">
+        {rows.map(([label, value, total]) => (
+          <div key={label} className="flex items-baseline justify-between gap-6 py-3">
+            <dt>{label}</dt>
+            <dd className="font-semibold whitespace-nowrap tabular-nums">
+              {value} of {total}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-4 text-print-soft">
+        The scripted reader takes the model’s place in these tests too, so they measure the rules and the
+        checks around a model, not how well a model reads.{' '}
+        <Link to="/evaluation" className="font-semibold text-print underline underline-offset-4">
+          See every case
+        </Link>
+      </p>
     </section>
   )
 }
