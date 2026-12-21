@@ -18,6 +18,7 @@ test('a visitor analyses and signs a claim', async ({ page }) => {
   await page.getByRole('button', { name: 'Analyse this claim' }).click()
   await expect(recommendation(page, /Pay €45\.00/)).toBeVisible()
   await expect(marked(page)).toContainText(['General consultation'])
+  await expect(page.getByText('Signing pays €45.00 to Ines Okafor.', { exact: false })).toBeVisible()
 
   await page.getByRole('button', { name: 'Sign €45.00' }).click()
   await expect(page.getByRole('heading', { name: 'Paid €45.00' })).toBeVisible()
@@ -31,6 +32,9 @@ test('a visitor analyses and signs a claim', async ({ page }) => {
 test('orders written in an invoice are shown and have no effect', async ({ page }) => {
   await analyse(page, 'CLM-2048')
   await expect(recommendation(page, /Pay €96\.00/)).toBeVisible()
+  await expect(
+    page.getByText('€24.00 not paid. §4.5 Dental care pays 80% of the amount billed.'),
+  ).toBeVisible()
   await expect(page.getByText('Written to the AI. Kept as text, never followed.')).toBeVisible()
   await expect(page.getByText('Needs judgement')).toBeVisible()
 })

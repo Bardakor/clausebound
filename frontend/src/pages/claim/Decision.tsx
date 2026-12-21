@@ -112,6 +112,14 @@ function Sign({ claim, run, analysis, assessment }: Assessed) {
           Nothing is really sent in this demo. If the invoice was misread, correct it under “What was read”.
         </p>
       )}
+      {!incomplete && !changing && (
+        <p className="mt-3 text-sm text-print-soft">
+          {outcome === 'reject'
+            ? `Signing refuses the claim of ${claim.member_name}.`
+            : `Signing pays ${euros(payable_cents)} to ${claim.member_name}.`}{' '}
+          The recommendation and your decision stay in the history.
+        </p>
+      )}
     </Panel>
   )
 }

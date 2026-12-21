@@ -30,7 +30,7 @@ export function InvoiceDocument({
                 <span
                   data-marked={marked.has(number) || undefined}
                   className={`flex ${marked.has(number) ? 'marked animate-mark' : ''}
-                  ${flagged ? 'border-l-2 border-warn pl-2 text-print-soft' : ''}`}
+                  ${flagged ? '-mx-2 bg-warn/10 px-2' : ''}`}
                 >
                   <Columns line={line} />
                 </span>

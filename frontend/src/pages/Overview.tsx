@@ -8,6 +8,7 @@ import { Page } from '@/components/Page'
 import { Empty, Loaded } from '@/components/States'
 import { count, euros } from '@/lib/format'
 import { REASON } from '@/lib/labels'
+import { SCENARIOS } from '@/lib/scenarios'
 
 export function Component() {
   const query = useQuery(overview)
@@ -36,8 +37,26 @@ function Overview(data: Schemas['Overview']) {
     >
       <Queue {...data} />
 
-      <div className="mt-12 grid gap-x-12 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section>
+      {/* On a phone the claims built to go wrong come before the list, so a first visit finds them. */}
+      <div className="mt-12 grid items-start gap-x-12 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-y-10">
+        <section className="lg:col-start-2 lg:row-start-1">
+          <h2 className="text-lg font-semibold">Try to break it</h2>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {SCENARIOS.map(({ to, title, text }) => (
+              <li key={to} className="relative py-2.5 hover:bg-well/60">
+                <Link
+                  to={to}
+                  className="text-sm font-semibold after:absolute after:inset-0 after:content-['']"
+                >
+                  {title}
+                </Link>
+                <p className="text-sm text-print-soft">{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <h2 className="mb-3 text-lg font-semibold">Oldest first</h2>
           {data.next_claims.length ? (
             <ClaimRows claims={data.next_claims} />
@@ -51,7 +70,7 @@ function Overview(data: Schemas['Overview']) {
           )}
         </section>
 
-        <div className="space-y-10">
+        <div className="space-y-10 lg:col-start-2 lg:row-start-2">
           <section>
             <h2 className="text-lg font-semibold">Why a person is needed</h2>
             {data.review_reasons.length ? (
@@ -106,7 +125,7 @@ function Queue({ to_analyse, review, ready, ready_cents, waiting }: Schemas['Ove
         <li key={status} className="min-w-36" style={{ flexGrow: number }}>
           <Link
             to={`/claims?status=${status}`}
-            className={`flex h-full min-h-24 flex-col justify-between rounded-sheet p-4 transition-colors duration-150 max-sm:min-h-0 max-sm:flex-row max-sm:items-center ${look}`}
+            className={`flex h-full min-h-24 flex-col justify-between rounded-sheet p-4 transition-colors duration-150 max-sm:min-h-0 max-sm:flex-row max-sm:items-baseline max-sm:justify-start max-sm:gap-3 ${look}`}
           >
             <span className="text-2xl font-bold">{number}</span>
             <span className="text-sm">{label}</span>
