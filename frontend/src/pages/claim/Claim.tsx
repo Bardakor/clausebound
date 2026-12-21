@@ -51,8 +51,9 @@ function Header(claim: Schemas['ClaimDetail']) {
         <ChevronLeft aria-hidden className="size-4" /> Claims
       </Link>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {claim.member_name} <span className="font-normal text-print-faint">{claim.reference}</span>
+        <h1 className="font-display text-2xl font-bold tracking-[-0.01em]">
+          {claim.member_name}{' '}
+          <span className="font-sans text-xl font-normal text-print-faint">{claim.reference}</span>
         </h1>
         <Status name={claim.status} />
       </div>

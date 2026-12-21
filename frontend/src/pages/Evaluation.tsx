@@ -80,7 +80,7 @@ function Results({ report, fresh }: { report: Report; fresh?: boolean }) {
         ))}
       </ul>
 
-      <h2 className="mt-14 text-xl font-bold">What went wrong</h2>
+      <h2 className="mt-14 font-display text-xl font-bold">What went wrong</h2>
       <p className="mt-2 max-w-3xl text-print-soft">
         {scripted
           ? 'All of these are limits of the scripted reader and of pattern matching, and none of them paid too much. Unfamiliar layouts end in a question to the member. The attacks that went unnoticed changed no amount, because amounts come from the rules.'

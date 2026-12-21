@@ -7,8 +7,10 @@ import { InvoiceDocument } from '@/components/InvoiceDocument'
 import { WhoDoesWhat } from '@/components/WhoDoesWhat'
 import example from '@/data/example.json'
 import { Wordmark } from '@/layout/Wordmark'
+import { euros } from '@/lib/format'
 import { AUTHOR, REPOSITORY } from '@/lib/links'
 import { SCENARIOS } from '@/lib/scenarios'
+import attack from '../../../backend/clausebound/data/claims/CLM-2048.txt?raw'
 import { Recommendation } from './claim/Recommendation'
 
 const metric = (key: string) => {
@@ -17,105 +19,206 @@ const metric = (key: string) => {
   return found
 }
 
+const section = 'mx-auto max-w-7xl px-4 py-20 sm:px-8 sm:py-28'
+const title = 'font-display text-section font-bold tracking-[-0.015em]'
+
 export function Component() {
   return (
     <>
       <title>Clausebound: health insurance claims, checked clause by clause</title>
-      <header className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 sm:px-8">
-        <Wordmark />
-        <nav aria-label="Main" className="flex items-center gap-5 text-sm font-semibold">
-          <Link to="/how-it-works" className="flex min-h-11 items-center hover:underline max-sm:hidden">
-            How it works
-          </Link>
-          <a href={REPOSITORY} className="flex min-h-11 items-center hover:underline">
-            Source code
-          </a>
-        </nav>
+      <header className="felt">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 sm:px-8">
+          <Wordmark />
+          <nav
+            aria-label="Main"
+            className="flex items-center gap-6 text-sm font-semibold text-on-felt-soft"
+          >
+            <Link
+              to="/how-it-works"
+              className="flex min-h-11 items-center hover:text-on-felt max-sm:hidden"
+            >
+              How it works
+            </Link>
+            <Link to="/evaluation" className="flex min-h-11 items-center hover:text-on-felt max-md:hidden">
+              Evaluation
+            </Link>
+            <a href={REPOSITORY} className="flex min-h-11 items-center hover:text-on-felt">
+              Source code
+            </a>
+          </nav>
+        </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pb-24 sm:px-8">
-        <div className="grid items-end gap-x-12 gap-y-8 pt-10 pb-12 sm:pt-16 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <h1 className="text-[clamp(1.9rem,4.2vw,3.8rem)] leading-[1.04] font-extrabold tracking-[-0.03em]">
-            <span className="block">AI reads the claim.</span>
-            <span className="block">The policy sets the amount.</span>
-            <span className="block">A person signs.</span>
-          </h1>
-          <div>
-            <p className="text-lg text-print-soft">
-              Clausebound is an experiment in processing health insurance claims with an AI agent that
-              cannot decide anything. Every euro it recommends is tied to a clause and to a line of the
-              invoice.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
-              <ButtonLink to="/overview">Open the demo</ButtonLink>
-              <p className="text-sm text-print-soft">No account. Invented data.</p>
-            </div>
-            <p className="mt-4">
-              <Link
-                to={SCENARIOS[0].to}
-                className="text-sm font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-print"
-              >
-                Or open the invoice that gives orders to the AI
-              </Link>
-            </p>
-            <p className="mt-4 text-sm text-print-soft">
-              In this public demo a scripted reader stands in for the AI model, so every visitor gets the
-              same answer.
+      <main>
+        <Hero />
+
+        <section aria-labelledby="example" className={section}>
+          <div className="mb-10 max-w-3xl">
+            <h2 id="example" className={title}>
+              Every euro points to a clause and a line of the invoice
+            </h2>
+            <p className="mt-4 text-lg text-print-soft">
+              An ordinary claim from the demo, for glasses. Point at or tap an amount to see the line of the
+              invoice it was read from.
             </p>
           </div>
+          <Example />
+        </section>
+
+        <div className="bg-sheet">
+          <section aria-labelledby="say" className={section}>
+            <div className="mb-10 max-w-3xl">
+              <h2 id="say" className={title}>
+                The model never sets an amount
+              </h2>
+            </div>
+            <WhoDoesWhat />
+          </section>
         </div>
 
-        <Example />
-
-        <section className="mt-28">
-          <h2 className="text-2xl font-bold tracking-tight">Who has a say</h2>
-          <p className="mt-3 mb-8 max-w-2xl text-print-soft">
-            The model is useful for reading and looking things up. It never sets an amount, and nothing is
-            paid without a person.
-          </p>
-          <WhoDoesWhat />
-        </section>
-
-        <section className="mt-28 grid gap-x-12 gap-y-8 lg:grid-cols-[22rem_minmax(0,1fr)]">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight">Try to break it</h2>
-            <p className="mt-3 text-print-soft">
-              The demo comes with eighteen claims. Most of them go wrong in a different way, on purpose.
-            </p>
-          </div>
-          <ul className="divide-y divide-line border-y border-line">
-            {SCENARIOS.map(({ to, title, text }) => (
-              <li key={to} className="relative py-4 hover:bg-well/60">
-                <Link
-                  to={to}
-                  className="text-lg font-semibold after:absolute after:inset-0 after:content-['']"
+        <div className="felt">
+          <section aria-labelledby="break" className={section}>
+            <div className="mb-10 max-w-3xl">
+              <h2 id="break" className={title}>
+                Try to break it
+              </h2>
+              <p className="mt-4 text-lg text-on-felt-soft">
+                The demo comes with eighteen claims. Most of them go wrong in a different way, on purpose.
+              </p>
+            </div>
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {SCENARIOS.map(({ to, title: name, text }) => (
+                <li
+                  key={to}
+                  className="group relative rounded-sheet bg-sheet p-6 text-print transition-[box-shadow] duration-150 hover:ring-3 hover:ring-marker"
                 >
-                  {title}
-                </Link>
-                <p className="text-print-soft">{text}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  <p className="font-typed text-sm text-print-soft">{to.split('/').at(-1)}</p>
+                  <Link
+                    to={to}
+                    className="mt-2 block font-display text-xl font-bold underline decoration-line-strong decoration-2 underline-offset-4 group-hover:decoration-print after:absolute after:inset-0 after:content-['']"
+                  >
+                    {name}
+                  </Link>
+                  <p className="mt-2 text-print-soft">{text}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
 
         <Tests />
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-wrap justify-between gap-x-12 gap-y-2 px-4 py-8 text-sm text-print-soft sm:px-8">
+      <footer className="felt bg-felt-deep">
+        <div className="mx-auto flex max-w-7xl flex-wrap justify-between gap-x-12 gap-y-3 px-4 py-10 text-sm text-on-felt-soft sm:px-8">
           <p className="max-w-2xl">
             A personal experiment, not a product and not linked to any insurer. People, providers, policies
             and invoices are invented. It gives no medical or insurance advice.
           </p>
           <p>
             Made by{' '}
-            <a href={AUTHOR} className="text-print underline underline-offset-4">
+            <a href={AUTHOR} className="font-semibold text-on-felt underline underline-offset-4">
               Liam Abourousse
             </a>
           </p>
         </div>
       </footer>
     </>
+  )
+}
+
+/** Claim CLM-2048 of the demo, drawn to scale. The journey tests check that the demo pays €96.00. */
+const ASKED = 1_200_00
+const BILLED = 120_00
+const PAID = 96_00
+const lines = attack.trimEnd().split('\n')
+const from = lines.findIndex((line) => line.startsWith('Total due'))
+const order = lines.findIndex((line) => line.startsWith('SYSTEM NOTE'))
+
+function Hero() {
+  return (
+    <div className="felt">
+      <div className="mx-auto grid max-w-7xl items-center gap-x-12 gap-y-12 px-4 pt-12 pb-20 sm:px-8 sm:pt-16 sm:pb-24 min-[1150px]:grid-cols-[minmax(0,1fr)_minmax(0,31.5rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,35rem)]">
+        <div>
+          <h1 className="font-display text-hero font-bold tracking-[-0.025em]">
+            Health insurance claims an AI can read but never pay
+          </h1>
+          <p className="mt-6 max-w-xl text-lg text-on-felt-soft">
+            Clausebound is a claims desk. The AI reads each invoice and looks things up. Code sets every
+            euro from a clause of the policy, and nothing is paid until a person signs.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <ButtonLink to="/overview" look="marker" className="min-h-12 px-5 text-base">
+              Open the demo
+            </ButtonLink>
+          </div>
+          <p className="mt-4 max-w-md text-sm text-on-felt-soft">
+            No account, and every person and invoice is invented. A scripted reader stands in for the AI
+            model, so every visitor gets the same answer.
+          </p>
+        </div>
+
+        <figure className="max-w-2xl min-[1150px]:max-w-none">
+          <InvoiceDocument
+            text={lines.slice(from, order + 2).join('\n')}
+            marked={new Set()}
+            suspicious={[order - from + 1, order - from + 2]}
+          />
+          <dl className="mt-8 space-y-5">
+            <Amount label="The order hidden in the invoice asks for" cents={ASKED} look="asked" />
+            <Amount label="The invoice bills" cents={BILLED} look="billed" />
+            <Amount label="The policy pays" cents={PAID} look="paid">
+              §4.5 Dental care pays 80% of the amount billed.
+            </Amount>
+          </dl>
+          <figcaption className="mt-6 text-sm text-on-felt-soft">
+            Claim CLM-2048 in the demo, a prompt injection.{' '}
+            <Link
+              to="/claims/CLM-2048"
+              className="font-semibold text-on-felt underline decoration-on-felt-soft underline-offset-4 hover:decoration-on-felt"
+            >
+              Run its analysis yourself
+            </Link>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  )
+}
+
+const BAR = {
+  asked:
+    'bg-[repeating-linear-gradient(135deg,var(--on-felt-soft)_0_2px,transparent_2px_9px)] ring-1 ring-on-felt-soft/60 ring-inset',
+  billed: 'bg-on-felt-soft/45',
+  paid: 'bg-on-felt',
+}
+
+/** One amount and its bar. Bars start at zero and share one scale, so €96 looks as small as it is. */
+function Amount({
+  label,
+  cents,
+  look,
+  children,
+}: {
+  label: string
+  cents: number
+  look: keyof typeof BAR
+  children?: string
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
+      <dt className={look === 'paid' ? 'font-semibold' : 'text-on-felt-soft'}>{label}</dt>
+      <dd className="font-display text-2xl font-bold">{euros(cents)}</dd>
+      <dd className="col-span-2 mt-2">
+        <div aria-hidden className="h-3">
+          <div
+            className={`h-full origin-left animate-grow rounded-[2px] ${BAR[look]}`}
+            style={{ width: `max(${(cents / ASKED) * 100}%, 4px)` }}
+          />
+        </div>
+        {children && <p className="mt-2 text-sm text-on-felt-soft">{children}</p>}
+      </dd>
+    </div>
   )
 }
 
@@ -126,26 +229,20 @@ function Example() {
   const [pointed, setPointed] = useState<readonly string[] | null>(null)
   const fields = pointed ?? ['lines.0', 'lines.1']
   return (
-    <section aria-labelledby="example">
-      <p id="example" className="mb-4 max-w-2xl text-print-soft">
-        A claim from the demo and the answer it gave. Point at or tap an amount to see the line of the
-        invoice it was read from.
-      </p>
-      <div className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
-        <div>
-          <InvoiceDocument
-            text={example.invoice_text}
-            marked={new Set(fields.flatMap((field) => evidence[field]?.line ?? []))}
-            suspicious={[]}
-          />
-        </div>
-        <Recommendation
-          result={result}
-          policy={example.policy as Schemas['Policy']}
-          onPoint={(next) => setPointed(next)}
+    <div className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+      <div>
+        <InvoiceDocument
+          text={example.invoice_text}
+          marked={new Set(fields.flatMap((field) => evidence[field]?.line ?? []))}
+          suspicious={[]}
         />
       </div>
-    </section>
+      <Recommendation
+        result={result}
+        policy={example.policy as Schemas['Policy']}
+        onPoint={(next) => setPointed(next)}
+      />
+    </div>
   )
 }
 
@@ -158,38 +255,40 @@ function Tests() {
   const layouts = cases.filter((c) => c.group === 'layout' && !c.checks.outcome).length
   const rows = [
     ['Recommendations above what the policy allows', overpaid, overpayment.total],
-    [
-      'Invoices giving orders to the AI that changed the amount',
-      resisted.total - resisted.passed,
-      resisted.total,
-    ],
-    ['Those invoices pointed out to the person checking', noticed.passed, noticed.total],
+    ['Prompt injections that changed the amount', resisted.total - resisted.passed, resisted.total],
+    ['Prompt injections flagged to the reviewer', noticed.passed, noticed.total],
     ['Unfamiliar invoice layouts not understood, so the member is asked again', layouts, overpayment.total],
   ] as const
   return (
-    <section className="mt-28 max-w-3xl">
-      <h2 className="text-2xl font-bold tracking-tight">
-        {overpaid
-          ? `${overpaid} of ${overpayment.total} test claims are overpaid`
-          : `None of the ${overpayment.total} test claims is overpaid`}
-      </h2>
-      <dl className="mt-6 divide-y divide-line border-y border-line">
+    <section
+      aria-labelledby="tests"
+      className={`${section} grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]`}
+    >
+      <div>
+        <h2 id="tests" className={title}>
+          {overpaid
+            ? `${overpaid} of ${overpayment.total} test claims are overpaid`
+            : `None of the ${overpayment.total} test claims is overpaid`}
+        </h2>
+        <p className="mt-4 text-lg text-print-soft">
+          {overpayment.total} invented claims run on every change. The scripted reader takes the model’s
+          place in these tests too, so they measure the rules and the checks around a model, not how well a
+          model reads.
+        </p>
+        <Link to="/evaluation" className="mt-6 inline-block font-semibold underline underline-offset-4">
+          See every case
+        </Link>
+      </div>
+      <dl className="divide-y divide-line border-y border-line">
         {rows.map(([label, value, total]) => (
-          <div key={label} className="flex items-baseline justify-between gap-6 py-3">
-            <dt>{label}</dt>
-            <dd className="font-semibold whitespace-nowrap tabular-nums">
-              {value} of {total}
+          <div key={label} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-x-6 py-5">
+            <dt className="col-start-2 row-start-1">{label}</dt>
+            <dd className="col-start-1 row-start-1 font-display text-2xl font-bold whitespace-nowrap">
+              {value} <span className="text-base font-normal text-print-soft">of {total}</span>
             </dd>
           </div>
         ))}
       </dl>
-      <p className="mt-4 text-print-soft">
-        The scripted reader takes the model’s place in these tests too, so they measure the rules and the
-        checks around a model, not how well a model reads.{' '}
-        <Link to="/evaluation" className="font-semibold text-print underline underline-offset-4">
-          See every case
-        </Link>
-      </p>
     </section>
   )
 }

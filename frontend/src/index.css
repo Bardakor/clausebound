@@ -1,26 +1,33 @@
 @import "tailwindcss";
 @import "@fontsource-variable/schibsted-grotesk";
+@import "@fontsource-variable/besley";
 @import "@fontsource/courier-prime/400.css";
 @import "@fontsource/courier-prime/700.css";
 
-/* A claims desk: printed paper on a grey-green desk.
-   Two colours have one job each. Marker shows evidence. Ink shows what a person did. */
+/* A claims office: the printed policy, a green desk blotter, paper invoices and a highlighter.
+   One theme, because the work is paper. Green is the office. Marker shows evidence, and only evidence.
+   Ink shows what a person did. Besley, a Clarendon like the ones on policies and notices, sets
+   titles and amounts. The grotesk sets everything else, and Courier only what an invoice printed. */
 :root {
-  color-scheme: light dark;
-  --desk: light-dark(#edf1ee, #131816);
-  --sheet: light-dark(#ffffff, #1b211e);
-  --well: light-dark(#e4eae6, #0f1311);
-  --print: light-dark(#1a2420, #e6ece8);
-  --print-soft: light-dark(#4d5a53, #a9b5ae);
-  --print-faint: light-dark(#5f6c65, #8b9890);
-  --line: light-dark(rgb(26 36 32 / 0.12), rgb(230 236 232 / 0.12));
-  --line-strong: light-dark(rgb(26 36 32 / 0.5), rgb(230 236 232 / 0.45));
-  --ink: light-dark(#1f40b8, #9db2ff);
-  --on-ink: light-dark(#ffffff, #0f1730);
-  --marker: light-dark(#ffe566, rgb(255 222 70 / 0.3));
-  --ok: light-dark(#1b6b43, #7fd0a3);
-  --warn: light-dark(#8a4f00, #f0b860);
-  --stop: light-dark(#a8261c, #ff9d92);
+  color-scheme: light;
+  --desk: oklch(0.955 0.008 155);
+  --sheet: oklch(0.993 0.003 155);
+  --well: oklch(0.925 0.01 155);
+  --felt: oklch(0.33 0.055 162);
+  --felt-deep: oklch(0.27 0.045 162);
+  --on-felt: oklch(0.97 0.01 155);
+  --on-felt-soft: oklch(0.85 0.03 155);
+  --print: oklch(0.24 0.02 160);
+  --print-soft: oklch(0.43 0.02 160);
+  --print-faint: oklch(0.5 0.018 160);
+  --line: oklch(0.24 0.02 160 / 0.13);
+  --line-strong: oklch(0.24 0.02 160 / 0.5);
+  --ink: #1f40b8;
+  --on-ink: #ffffff;
+  --marker: #ffe566;
+  --ok: #1b6b43;
+  --warn: #8a4f00;
+  --stop: #a8261c;
 }
 
 @theme inline {
@@ -28,6 +35,10 @@
   --color-desk: var(--desk);
   --color-sheet: var(--sheet);
   --color-well: var(--well);
+  --color-felt: var(--felt);
+  --color-felt-deep: var(--felt-deep);
+  --color-on-felt: var(--on-felt);
+  --color-on-felt-soft: var(--on-felt-soft);
   --color-print: var(--print);
   --color-print-soft: var(--print-soft);
   --color-print-faint: var(--print-faint);
@@ -41,6 +52,8 @@
   --color-stop: var(--stop);
 
   --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  /* Besley draws its tabular figures at one weight only: never pair it with tabular-nums. */
+  --font-display: "Besley Variable", ui-serif, Georgia, serif;
   --font-typed: "Courier Prime", ui-monospace, monospace;
 
   --text-xs: 0.8125rem;
@@ -57,6 +70,11 @@
   --text-2xl--line-height: 1.15;
   --text-3xl: 2.75rem;
   --text-3xl--line-height: 1.05;
+  /* The first page only: fluid, because it is read at every width. */
+  --text-section: clamp(1.75rem, 1.35rem + 1.5vw, 2.5rem);
+  --text-section--line-height: 1.08;
+  --text-hero: clamp(2.25rem, 1.2rem + 3.4vw, 3.75rem);
+  --text-hero--line-height: 1.04;
 
   --radius-control: 6px;
   --radius-sheet: 3px;
@@ -80,6 +98,14 @@
   @keyframes write {
     from {
       stroke-dashoffset: 1;
+    }
+  }
+
+  --animate-grow: grow 900ms var(--ease-settle) both;
+
+  @keyframes grow {
+    from {
+      transform: scaleX(0);
     }
   }
 }
@@ -108,7 +134,7 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 2px solid var(--print);
+    outline: 2px solid var(--focus, var(--print));
     outline-offset: 2px;
     border-radius: 2px;
   }
@@ -122,6 +148,12 @@
 }
 
 @layer components {
+  /* The green of the office: headers, the first screen and the footer. */
+  .felt {
+    --focus: var(--marker);
+    background: var(--felt);
+    color: var(--on-felt);
+  }
   /* Text inputs are inset, so they sit below the sheet. */
   .field {
     @apply block w-full rounded-control bg-well px-3 text-sm text-print ring-1 ring-line-strong ring-inset placeholder:text-print-faint;
