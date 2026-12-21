@@ -103,21 +103,22 @@ function Overview(data: Schemas['Overview']) {
 
 /** The open claims as one bar. Widths follow the counts, and each part opens its list. */
 function Queue({ to_analyse, review, ready, ready_cents, waiting }: Schemas['Overview']) {
+  const quiet = 'bg-sheet ring-1 ring-inset ring-line-strong hover:bg-well'
   const parts = [
     {
       status: 'review',
       number: review,
       label: 'need judgement',
-      look: 'bg-print text-desk hover:bg-print/85',
+      look: 'felt hover:bg-felt-deep',
     },
     {
       status: 'ready',
       number: ready,
       label: `ready to sign, ${euros(ready_cents)}`,
-      look: 'bg-sheet ring-1 ring-inset ring-line-strong hover:bg-well',
+      look: quiet,
     },
-    { status: 'new', number: to_analyse, label: 'to analyse', look: 'bg-well hover:bg-sheet' },
-    { status: 'waiting', number: waiting, label: 'waiting for the member', look: 'bg-well hover:bg-sheet' },
+    { status: 'new', number: to_analyse, label: 'to analyse', look: quiet },
+    { status: 'waiting', number: waiting, label: 'waiting for the member', look: quiet },
   ].filter((part) => part.number > 0)
   return (
     <ul aria-label="Open claims" className="flex gap-1 max-sm:flex-col">
@@ -125,9 +126,9 @@ function Queue({ to_analyse, review, ready, ready_cents, waiting }: Schemas['Ove
         <li key={status} className="min-w-36" style={{ flexGrow: number }}>
           <Link
             to={`/claims?status=${status}`}
-            className={`flex h-full min-h-24 flex-col justify-between rounded-sheet p-4 transition-colors duration-150 max-sm:min-h-0 max-sm:flex-row max-sm:items-baseline max-sm:justify-start max-sm:gap-3 ${look}`}
+            className={`flex h-full items-baseline gap-3 rounded-sheet px-4 py-3 transition-colors duration-150 ${look}`}
           >
-            <span className="text-2xl font-bold">{number}</span>
+            <span className="font-display text-2xl font-bold">{number}</span>
             <span className="text-sm">{label}</span>
           </Link>
         </li>

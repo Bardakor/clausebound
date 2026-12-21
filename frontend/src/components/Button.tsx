@@ -1,11 +1,12 @@
 import type { ComponentProps } from 'react'
 import { Link } from 'react-router'
 
-type Look = 'solid' | 'ink' | 'plain' | 'quiet'
+type Look = 'solid' | 'marker' | 'ink' | 'plain' | 'quiet'
 
-/** Ink is reserved for signing: the one action only a person can take. */
+/** Ink is reserved for signing: the one action only a person can take. Marker is for the green. */
 const LOOK: Record<Look, string> = {
   solid: 'bg-print text-desk hover:bg-print/85',
+  marker: 'bg-marker text-print hover:bg-[color-mix(in_oklch,var(--marker),var(--print)_10%)]',
   ink: 'bg-ink text-on-ink hover:bg-ink/88',
   plain: 'bg-sheet text-print ring-1 ring-line-strong ring-inset hover:bg-well',
   quiet: 'text-print underline decoration-line-strong underline-offset-4 hover:decoration-print',

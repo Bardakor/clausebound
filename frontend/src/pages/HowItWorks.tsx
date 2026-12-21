@@ -45,7 +45,7 @@ export function Component() {
       <WhoDoesWhat />
 
       <section className="mt-20">
-        <h2 className="text-xl font-bold">The parts</h2>
+        <h2 className="font-display text-xl font-bold">The parts</h2>
         <p className="mt-2 max-w-2xl text-print-soft">
           The model sits at the edge. It receives one document and a few facts, and its answers pass a check
           before anything else uses them.
@@ -54,7 +54,7 @@ export function Component() {
       </section>
 
       <section className="mt-20">
-        <h2 className="text-xl font-bold">When something goes wrong</h2>
+        <h2 className="font-display text-xl font-bold">When something goes wrong</h2>
         <dl className="mt-4 divide-y divide-line border-y border-line">
           {FAILURES.map(([problem, answer]) => (
             <div key={problem} className="grid gap-x-8 gap-y-1 py-4 md:grid-cols-[20rem_minmax(0,1fr)]">
@@ -66,7 +66,7 @@ export function Component() {
       </section>
 
       <section className="mt-20 max-w-3xl">
-        <h2 className="text-xl font-bold">What it does not do</h2>
+        <h2 className="font-display text-xl font-bold">What it does not do</h2>
         <ul className="mt-4 list-disc space-y-2 pl-5 marker:text-print-faint">
           {LIMITS.map((limit) => (
             <li key={limit}>{limit}</li>
@@ -75,7 +75,7 @@ export function Component() {
       </section>
 
       <section className="mt-20 max-w-3xl">
-        <h2 className="text-xl font-bold">Read more</h2>
+        <h2 className="font-display text-xl font-bold">Read more</h2>
         <ul className="mt-3 space-y-2">
           {[
             [REPOSITORY, 'Source code, with the reasons behind each choice'],

@@ -53,20 +53,11 @@ export function WhoDoesWhat() {
               {step}
             </th>
             {cells.map((cell, i) => (
-              <td
-                key={WHO[i]}
-                className={`py-4 pr-8 max-md:mt-1.5 max-md:block max-md:p-0 md:w-1/4 ${cell ? '' : 'max-md:hidden'}`}
-              >
-                {cell ? (
-                  <>
-                    <span aria-hidden className={`font-semibold md:hidden ${i === 2 ? 'text-ink' : ''}`}>
-                      {WHO[i]}:{' '}
-                    </span>
-                    {cell}
-                  </>
-                ) : (
-                  <span className="text-print-faint">No say</span>
-                )}
+              <td key={WHO[i]} className="py-4 pr-8 max-md:mt-1.5 max-md:block max-md:p-0 md:w-1/4">
+                <span aria-hidden className={`font-semibold md:hidden ${i === 2 ? 'text-ink' : ''}`}>
+                  {WHO[i]}:{' '}
+                </span>
+                {cell ?? <span className="text-print-faint">No say</span>}
               </td>
             ))}
           </tr>

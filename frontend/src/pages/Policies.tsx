@@ -70,7 +70,7 @@ function Policies({ all }: { all: Policy[] }) {
               id={clause.ref}
               className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[3rem_minmax(0,1fr)_16rem]"
             >
-              <span className="font-semibold">§{clause.ref}</span>
+              <span className="font-display text-lg leading-6 font-bold">§{clause.ref}</span>
               <div className="max-w-prose">
                 <h2 className="font-semibold">
                   <span className={clause.ref === target ? 'marked' : ''}>{clause.title}</span>

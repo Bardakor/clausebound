@@ -23,7 +23,7 @@ export function AppLayout() {
       >
         Skip to the content
       </a>
-      <header className="sticky top-0 z-10 border-b border-line bg-desk">
+      <header className="felt sticky top-0 z-10">
         <div className="mx-auto flex max-w-7xl items-center gap-x-8 px-4 sm:px-8 max-md:flex-wrap">
           <Wordmark />
           <nav
@@ -34,7 +34,7 @@ export function AppLayout() {
               <NavLink
                 key={to}
                 to={to}
-                className="-mb-px flex h-12 items-center border-b-2 border-transparent px-3 text-sm whitespace-nowrap text-print-soft hover:text-print md:h-[calc(3.5rem+1px)] aria-[current=page]:border-print aria-[current=page]:font-semibold aria-[current=page]:text-print"
+                className="flex h-12 items-center border-b-3 border-transparent px-3 text-sm whitespace-nowrap text-on-felt-soft hover:text-on-felt md:h-14 aria-[current=page]:border-marker aria-[current=page]:font-semibold aria-[current=page]:text-on-felt"
               >
                 {label}
               </NavLink>

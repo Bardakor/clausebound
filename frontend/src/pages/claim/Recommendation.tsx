@@ -20,10 +20,10 @@ export function Recommendation({
   const { assessment, explanation, review_reasons } = result
   return (
     <section className="animate-arrive">
-      <h2 className="text-3xl font-bold tracking-tight">
+      <h2 className="font-display text-3xl font-bold tracking-[-0.015em]">
         {assessment ? recommendation(assessment) : 'No recommendation'}
         {assessment?.payable_cents !== undefined && assessment.payable_cents > 0 && (
-          <span className="ml-3 text-base font-normal tracking-normal text-print-soft max-sm:mt-1 max-sm:ml-0 max-sm:block">
+          <span className="ml-3 font-sans text-base font-normal tracking-normal text-print-soft max-sm:mt-1 max-sm:ml-0 max-sm:block">
             of {euros(assessment.billed_cents)} billed
           </span>
         )}

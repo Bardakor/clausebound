@@ -9,7 +9,7 @@ export function InvoiceDocument({
   suspicious: readonly number[]
 }) {
   return (
-    <div className="@container rounded-sheet bg-sheet shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-line">
+    <div className="@container rounded-sheet bg-sheet text-print shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-line">
       <ol
         aria-label="Invoice text"
         className="px-4 py-6 font-typed text-[0.8125rem] leading-6 @lg:px-8 @lg:text-sm"
