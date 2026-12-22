@@ -1,24 +1,23 @@
 {
   "name": "clausebound-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "packageManager": "pnpm@12.8.1",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/prerender.ts",
     "preview": "vite preview",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
     "e2e": "playwright test",
     "screenshots": "node scripts/screenshots.ts",
-    "api": "uv run --project ../backend python -m clausebound.api > openapi.json && pnpm --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 dlx openapi-typescript openapi.json -o src/api/schema.d.ts"
+    "api": "uv run --project ../backend python -m clausebound.evals.shown > src/data/shown.json && uv run --project ../backend python -m clausebound.api > openapi.json && pnpm --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 dlx openapi-typescript openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
-    "@fontsource-variable/besley": "5.3.1",
-    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
-    "@fontsource/courier-prime": "^5.3.1",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@tanstack/react-query": "^5.108.7",
     "lucide-react": "^1.91.0",
     "openapi-fetch": "^0.17.0",

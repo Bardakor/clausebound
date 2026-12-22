@@ -3,6 +3,7 @@ import type { Schemas } from '@/api/client'
 import { ButtonLink } from '@/components/Button'
 import { StepList } from '@/components/StepList'
 import { count, duration, time } from '@/lib/format'
+import { reader } from '@/lib/labels'
 import { useClaim } from './Claim'
 
 export function Component() {
@@ -28,7 +29,7 @@ export function Component() {
       <Steps key={run.id} steps={run.steps} />
       <aside className="space-y-4 max-lg:order-first lg:sticky lg:top-20">
         {claim.runs.length > 1 && (
-          <label className="block text-sm font-semibold">
+          <label className="block text-sm font-medium">
             Analysis
             <select
               value={run.id}
@@ -43,10 +44,10 @@ export function Component() {
             </select>
           </label>
         )}
-        <Facts {...run} />
+        <Facts run={run} policy={claim.policy} />
         {run.provider.startsWith('scripted') && (
           <p className="text-sm text-print-soft">
-            No AI model was called. A scripted reader took the model’s place in every step marked Model.
+            No AI was called. A small script did every step marked Reader, in its place.
           </p>
         )}
       </aside>
@@ -63,17 +64,18 @@ function Steps({ steps }: { steps: Schemas['Step'][] }) {
   )
 }
 
-function Facts({ steps, result, provider, status, started_at }: Schemas['RunDetail']) {
+function Facts({ run, policy }: { run: Schemas['RunDetail']; policy: Schemas['Policy'] | null }) {
+  const { steps, result, provider, status, started_at } = run
   const cost = result?.usage.cost_usd
   const facts = [
     ['State', status[0]?.toUpperCase() + status.slice(1)],
     ['Started', time(started_at)],
-    ['Read by', provider],
-    ['Policy', result?.assessment?.policy_id ?? 'None'],
+    ['Read by', reader(provider)],
+    ['Policy', policy ? `${policy.name.replace('Meridian ', '')} ${policy.version}` : 'None'],
     ['Time in steps', duration(steps.reduce((sum, s) => sum + s.duration_ms, 0))],
-    ['Model', count(result?.model_calls ?? 0, 'call')],
-    ['Tools', count(result?.tool_calls ?? 0, 'call')],
-    ['Model cost', cost ? `$${cost}` : 'None'],
+    ['Reader', count(result?.model_calls ?? 0, 'call')],
+    ['Look-ups', String(result?.tool_calls ?? 0)],
+    ['Cost of the AI', cost ? `$${cost}` : 'None'],
   ]
   return (
     <dl className="divide-y divide-line border-y border-line text-sm">

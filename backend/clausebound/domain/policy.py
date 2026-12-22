@@ -5,7 +5,7 @@ from datetime import date
 from functools import cache
 from pathlib import Path
 
-from clausebound.domain.types import Category, Clause, Policy
+from clausebound.domain.types import Clause, Policy
 
 POLICY_DIR = Path(__file__).parent.parent / "data" / "policies"
 
@@ -45,20 +45,6 @@ def search_clauses(policy: Policy, query: str, limit: int = 4) -> list[Clause]:
     scores = _scores(policy, query)
     ranked = sorted((c for c in policy.clauses if scores[c.ref]), key=lambda c: -scores[c.ref])
     return ranked[:limit]
-
-
-def categories_named_by(policy: Policy, treatment: str) -> tuple[Category, ...]:
-    """The benefits or exclusions whose wording is closest to a treatment. Empty if none is."""
-    scores = _scores(policy, treatment)
-    candidates = [c for c in policy.clauses if c.topic in ("benefit", "exclusion") and scores[c.ref]]
-    best = max((scores[c.ref] for c in candidates), default=0)
-    closest = {c.ref for c in candidates if scores[c.ref] == best}
-    named = [b.category for b in policy.benefits if b.clause in closest]
-    if any(c.topic == "exclusion" for c in candidates if c.ref in closest):
-        # One clause lists every exclusion, so use the one the treatment names.
-        excluded = policy.excluded_categories
-        named.append(next((c for c in excluded if c.value in treatment.lower()), excluded[0]))
-    return tuple(named)
 
 
 def _scores(policy: Policy, query: str) -> dict[str, float]:

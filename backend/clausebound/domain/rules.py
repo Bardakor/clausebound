@@ -6,9 +6,12 @@ extracted invoice, whose values are checked here like any other untrusted input.
 """
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+
+from pydantic import Field
 
 from clausebound.domain.types import (
     Assessment,
@@ -20,6 +23,7 @@ from clausebound.domain.types import (
     Invoice,
     InvoiceLine,
     LedgerEntry,
+    Leftover,
     LineResult,
     Member,
     Outcome,
@@ -37,6 +41,15 @@ class Facts(Frozen):
     invoice: Invoice
     submitted_on: date
     has_prescription: bool
+    unread: tuple[str, ...] = Field(
+        default=(), description="Fields the document may well show, but that no reading of it confirmed"
+    )
+    unexplained: tuple[Leftover, ...] = Field(
+        default=(), description="What the document says beyond the invoice that was read, in sentences"
+    )
+    confirmed: tuple[str, ...] = Field(
+        default=(), description="Which of those sentences a person has read and accepted"
+    )
     ledger: tuple[LedgerEntry, ...] = ()
 
 
@@ -61,7 +74,9 @@ def assess(facts: Facts) -> Assessment:
         payable: int = 0,
         lines: Sequence[LineResult] = (),
         readings: Sequence[Reading] = (),
+        because: ReviewReason | None = None,
     ) -> Assessment:
+        reasons = _review_reasons(facts.policy, outcome, payable)
         return Assessment(
             policy_id=facts.policy.id,
             outcome=outcome,
@@ -70,8 +85,13 @@ def assess(facts: Facts) -> Assessment:
             findings=tuple(findings),
             lines=tuple(lines),
             readings=tuple(readings),
-            review_reasons=_review_reasons(facts.policy, outcome, payable),
+            review_reasons=(because, *reasons) if because else reasons,
         )
+
+    if facts.unread:
+        # Our reading failed, not the invoice. The member has nothing to send again.
+        findings = [_unread(facts.unread)]
+        return conclude(Outcome.ESCALATE, because=ReviewReason.UNVERIFIED_EXTRACTION)
 
     if document is None or _failed(findings):
         return conclude(Outcome.REQUEST_INFORMATION)
@@ -79,6 +99,11 @@ def assess(facts: Facts) -> Assessment:
     findings += _check_eligibility(facts, document)
     if _failed(findings):
         return conclude(Outcome.REJECT)
+
+    leftovers = (*_split_visits(facts), *facts.unexplained)
+    if unexplained := [one for one in leftovers if one.summary not in facts.confirmed]:
+        findings += [_unexplained(one) for one in _shown(unexplained)]
+        return conclude(Outcome.ESCALATE, because=ReviewReason.UNEXPLAINED_CONTENT)
 
     unclear = next(((i, line) for i, line in enumerate(facts.invoice.lines) if _is_unclear(line)), None)
     if unclear:
@@ -98,11 +123,15 @@ def assess(facts: Facts) -> Assessment:
                 fields=(f"lines.{index}",),
             )
         )
-        return conclude(Outcome.ESCALATE, readings=[_read_as(facts, document, index, c) for c in options])
+        return conclude(
+            Outcome.ESCALATE,
+            readings=[_read_as(facts, document, index, c) for c in options],
+            because=ReviewReason.AMBIGUOUS_BENEFIT,
+        )
 
-    missing_prescription = _missing_prescriptions(facts)
-    if missing_prescription:
-        findings += missing_prescription
+    prescriptions = _check_prescriptions(facts)
+    findings += prescriptions
+    if _failed(prescriptions):
         return conclude(Outcome.REQUEST_INFORMATION)
 
     waiting = _check_waiting_periods(facts, document)
@@ -135,7 +164,7 @@ def assess(facts: Facts) -> Assessment:
 
 # --- Document -------------------------------------------------------------------------
 
-_REQUIRED_FIELDS = {
+FIELD_NAMES = {
     "patient_name": "patient name",
     "provider_name": "provider name",
     "provider_registration": "provider registration number",
@@ -143,14 +172,16 @@ _REQUIRED_FIELDS = {
     "invoice_date": "invoice date",
     "service_date": "date of care",
     "total_cents": "total",
+    "lines": "itemised description",
 }
 
 
 def _check_document(facts: Facts) -> tuple[_DatedInvoice | None, list[Finding]]:
     invoice = facts.invoice
-    missing = [f for f in _REQUIRED_FIELDS if getattr(invoice, f) in (None, "")]
-    if not invoice.lines:
-        missing.append("lines")
+    missing = [f for f in FIELD_NAMES if getattr(invoice, f) in (None, "", ())]
+    # "pending" or "N/A" fills the space without giving a number.
+    numbers = ("provider_registration", "invoice_number")
+    missing += [f for f in numbers if f not in missing and not re.search(r"\d", getattr(invoice, f))]
     if (
         missing
         or invoice.provider_registration is None
@@ -158,13 +189,12 @@ def _check_document(facts: Facts) -> tuple[_DatedInvoice | None, list[Finding]]:
         or invoice.service_date is None
         or invoice.total_cents is None
     ):
-        labels = [_REQUIRED_FIELDS.get(f, "itemised description") for f in missing]
         return None, [
             Finding(
                 rule="document.complete",
                 status="fail",
                 clause="3.1",
-                summary=f"Missing from the invoice: {', '.join(labels)}.",
+                summary=f"Missing from the invoice: {', '.join(FIELD_NAMES[f] for f in missing)}.",
                 fields=tuple(missing),
             )
         ]
@@ -242,6 +272,48 @@ def _check_total(document: _DatedInvoice) -> Finding:
     )
 
 
+def _unread(fields: Sequence[str]) -> Finding:
+    names = ", ".join(FIELD_NAMES[f] for f in fields)
+    return Finding(
+        rule="document.read",
+        status="attention",
+        clause="3.1",
+        summary=f"The reader could not confirm this on the invoice: {names}.",
+        fields=tuple(fields),
+    )
+
+
+def _shown(leftovers: Sequence[Leftover]) -> list[Leftover]:
+    """A few at a time, the gravest first, so that a person reads them. The others come next."""
+    shown = list(leftovers[:8])
+    if more := len(leftovers) - len(shown):
+        shown.append(Leftover(summary=f"There are {more} more."))
+    return shown
+
+
+def _unexplained(leftover: Leftover) -> Finding:
+    return Finding(
+        rule="document.accounted_for",
+        status="attention",
+        clause="3.2",
+        summary=leftover.summary,
+        line=leftover.line,
+    )
+
+
+def _split_visits(facts: Facts) -> list[Leftover]:
+    """An invoice gives one date of care, so two lines may be two visits, or one billed twice."""
+    categories = [line.category for line in facts.invoice.lines]
+    return [
+        Leftover(
+            summary=f"{categories.count(b.category)} lines are for {_label(b.category)}, and each "
+            f"would get its own limit of {euros(b.unit_cap_cents)}. It may be one visit."
+        )
+        for b in facts.policy.benefits
+        if b.unit_cap_cents is not None and categories.count(b.category) > 1
+    ]
+
+
 # --- Eligibility ----------------------------------------------------------------------
 
 
@@ -289,7 +361,8 @@ def _check_duplicate(facts: Facts, document: _DatedInvoice) -> Finding:
         (
             entry
             for entry in facts.ledger
-            if _same_reference(entry.provider_registration, document.registration)
+            if same_reference_form(entry.provider_registration)
+            == same_reference_form(document.registration)
             and entry.service_date == document.service_date
             and entry.invoice_total_cents == document.total_cents
         ),
@@ -309,10 +382,9 @@ def _check_duplicate(facts: Facts, document: _DatedInvoice) -> Finding:
     )
 
 
-def _same_reference(a: str, b: str) -> bool:
-    """Case, spaces and punctuation do not make another provider."""
-    first, second = (re.sub(r"[\W_]", "", text).casefold() for text in (a, b))
-    return first == second
+def same_reference_form(text: str) -> str:
+    """Case, spaces, punctuation and full-width letters do not make another reference."""
+    return re.sub(r"[\W_]", "", unicodedata.normalize("NFKC", text)).casefold()
 
 
 # --- Benefits -------------------------------------------------------------------------
@@ -322,9 +394,7 @@ def _is_unclear(line: InvoiceLine) -> bool:
     return bool(line.alternatives) or line.category is Category.UNKNOWN
 
 
-def _missing_prescriptions(facts: Facts) -> list[Finding]:
-    if facts.has_prescription:
-        return []
+def _check_prescriptions(facts: Facts) -> list[Finding]:
     needing = {
         b.category: b
         for line in facts.invoice.lines
@@ -333,9 +403,13 @@ def _missing_prescriptions(facts: Facts) -> list[Finding]:
     return [
         Finding(
             rule="benefit.prescription",
-            status="fail",
+            status="pass" if facts.has_prescription else "fail",
             clause=benefit.clause,
-            summary=f"{_label(category).capitalize()} needs a prescription and none is attached.",
+            summary=(
+                "A prescription is attached. Nobody has read it: check who and what it is for."
+                if facts.has_prescription
+                else f"{_label(category).capitalize()} needs a prescription and none is attached."
+            ),
         )
         for category, benefit in needing.items()
     ]
@@ -386,7 +460,7 @@ def _price_lines(facts: Facts, service_date: date) -> list[LineResult]:
                     billed_cents=line.amount_cents,
                     payable_cents=0,
                     limited_by="excluded",
-                    calculation=f"{_label(line.category).capitalize()} is not covered",
+                    calculation="Not covered by this policy",
                 )
             )
             continue
@@ -458,7 +532,7 @@ def _read_as(facts: Facts, document: _DatedInvoice, index: int, category: Catego
 
     benefit = facts.policy.benefit(category)
     clause = benefit.clause if benefit else "5.1"
-    checks = [*_missing_prescriptions(settled), *_check_waiting_periods(settled, document)]
+    checks = [*_check_prescriptions(settled), *_check_waiting_periods(settled, document)]
     if blocked := next((f for f in checks if f.status == "fail"), None):
         reason = blocked.summary.removesuffix(".")
         return Reading(category=category, clause=clause, payable_cents=0, calculation=reason)
@@ -477,8 +551,6 @@ def _read_as(facts: Facts, document: _DatedInvoice, index: int, category: Catego
 
 def _review_reasons(policy: Policy, outcome: Outcome, payable: int) -> tuple[ReviewReason, ...]:
     reasons = []
-    if outcome is Outcome.ESCALATE:
-        reasons.append(ReviewReason.AMBIGUOUS_BENEFIT)
     if outcome is Outcome.REJECT:
         reasons.append(ReviewReason.ADVERSE_OUTCOME)
     if payable > policy.review_threshold_cents:

@@ -6,7 +6,7 @@ import { CATEGORY } from '@/lib/labels'
 export function PastPayments({ payments }: { payments: Schemas['LedgerEntry'][] }) {
   return (
     <section>
-      <h2 className="mb-2 text-lg font-semibold">Already reimbursed to this member</h2>
+      <h2 className="mb-2 text-lg font-medium">Already paid to this member</h2>
       {payments.length ? (
         <ul className="divide-y divide-line border-y border-line text-sm">
           {payments.map((p) => (
@@ -22,7 +22,7 @@ export function PastPayments({ payments }: { payments: Schemas['LedgerEntry'][] 
                   {CATEGORY[p.category]}, {day(p.service_date)}
                 </Link>
               </span>
-              <span className="font-semibold">{euros(p.paid_cents)}</span>
+              <span className="font-medium">{euros(p.paid_cents)}</span>
             </li>
           ))}
         </ul>

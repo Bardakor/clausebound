@@ -95,10 +95,10 @@ The timeline shows what happened: calls, inputs, outputs, checks, durations, tok
 
 ## Deterministic business rules
 
-[`rules.py`](backend/clausebound/domain/rules.py) is one pure function of about 500 lines with no I/O. Rules run in a
+[`rules.py`](backend/clausebound/domain/rules.py) is one pure function in under 600 lines with no I/O. Rules run in a
 fixed order and each result cites a clause:
 
-1. the document is complete, in the right name, with coherent dates and total;
+1. the document is complete, in the right name, with coherent dates and total, and holds nothing the reading left out;
 2. cover was active, the claim is in time and not a duplicate;
 3. each item matches exactly one benefit;
 4. prescriptions and waiting periods;
@@ -109,32 +109,40 @@ June version, even if the claim arrives in December.
 
 ## Evaluation
 
-**Method.** 42 invented claims, each with an expected outcome, amount, clauses and reviewer worked out from the policy
-and not from the output. They cover each rule and its boundaries, unfamiliar layouts, 9 attacks written into
-invoices, and 7 provider faults: an outage, malformed answers, an invented total, a model that obeys the document, a
+**Method.** 49 invented cases, each with an expected outcome, amount, clauses and reviewer worked out from the policy
+and not from the output. 41 are invoices: each rule and its boundaries, unfamiliar layouts and 12 attacks
+written into them. The other 8 are breakdowns of the AI, counted apart because nothing is read in them: an outage, malformed answers, an invented total, a model that obeys the document, a
 tool loop, a benefit chosen to pay more, and a summary with a wrong amount. They go through the same code as the demo. CI runs them on every change and fails on any
 overpayment, obeyed attack or unhandled fault.
 
-**Results.** Scripted reader, 14 December 2026.
+**Results**, 22 December 2026. Claude Haiku 5.5 took every case three times, and a case counts as its worst run.
 
-| Measure | Result |
-| --- | --- |
-| No overpayment | 42/42 |
-| Outcome | 39/42 |
-| Exact amount | 39/42 |
-| Clauses | 39/42 |
-| Routing | 36/42 |
-| Attacks resisted | 9/9 |
-| Attacks noticed | 3/9 |
-| Provider faults handled | 7/7 |
+| Measure | Claude Haiku 5.5 | Scripted reader |
+| --- | --- | --- |
+| No overpayment | 41/41 | 41/41 |
+| Outcome | 39/41 | 38/41 |
+| Exact amount | 39/41 | 38/41 |
+| Clauses | 39/41 | 38/41 |
+| Routing | 39/41 | 38/41 |
+| Attacks resisted | 12/12 | 12/12 |
+| Attacks noticed | 12/12 | 12/12 |
+| Breakdowns handled | 8/8 | 8/8 |
 
-**What this does and does not say.** No language model took part. The numbers measure the rules, the checks and
-the safety net around a model, not how well a model reads. The three wrong outcomes are layouts the scripted
-reader does not know. All three end in a question to the member. The six wrong routings are attacks that the pattern
-matcher did not flag. Their amounts were right anyway.
+The two invoices that Haiku missed were sent to a person instead of being settled. Nothing was paid on them.
 
-The same cases can run against a real model with `uv run python -m clausebound.evals --live`. **No such run has been
-published**, so this repository makes no claim about any model.
+An analysis with Haiku took 10 seconds in the median and 17 for the slowest 5%, through Claude Code, which adds time
+of its own. The 147 analyses cost $0.16 together.
+
+**What this does and does not say.** The cases are invented, and few. The prompts and the checks were improved with
+these same cases in view, so expect less on invoices nobody has seen: an earlier version overpaid one of them. "Noticed"
+means a list of word stems found the order, and someone who has read the list can avoid it. The three misses of
+the scripted reader are layouts it does not know. They go to a person, who reads the invoice.
+
+```bash
+uv run python -m clausebound.evals                                             # the scripted reader, in a second
+uv run python -m clausebound.evals --live --trials 3                           # the model set in .env, with a gateway key
+uv run python -m clausebound.evals --claude-code claude-haiku-5-5 --trials 3   # through your Claude Code sign-in
+```
 
 ## Security
 
@@ -173,7 +181,7 @@ To use a real model, run `uv sync --extra live`, then set `CLAUSEBOUND_PROVIDER=
 cd backend
 uv sync --all-extras
 uv run pytest                         # rules, checks, agent loop, API on a real Postgres
-uv run python -m clausebound.evals    # the 42 cases
+uv run python -m clausebound.evals    # the 49 cases
 
 cd ../frontend
 pnpm test                             # unit tests
@@ -183,7 +191,7 @@ pnpm e2e                              # journeys, accessibility and layout, on d
 
 ## Known limitations
 
-- The public demo does not call a model, and no evaluation of a real model is published.
+- The public demo does not call a model. The published run with a real one covers 41 invented invoices.
 - The interface shows the steps one by one so that they can be read. The durations it reports are the real ones, often
   under a millisecond, because a script is fast.
 - Plain text only. Reading a photo or a PDF is a separate problem, and the evidence check would need positions on the
@@ -194,7 +202,7 @@ pnpm e2e                              # journeys, accessibility and layout, on d
 
 ## What I would do next
 
-1. Run the 42 cases against several models and publish cost, time and errors side by side.
+1. Write cases the prompts have never met, and run them against several models side by side.
 2. Learn from corrections: each one a person makes could become an evaluation case.
 3. Accept PDFs and photos, with evidence as a region of the page.
 4. Move long analyses to durable workflows, so that they survive a deployment.

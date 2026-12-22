@@ -1,15 +1,12 @@
 """Turns stored rows into API responses."""
 
-from collections import Counter
-
-from clausebound.agent.orchestrator import Corrections, Result, Step
+from clausebound.agent.orchestrator import Corrections, Result, Step, recommendation
 from clausebound.api.schemas import (
     ClaimDetail,
     ClaimSummary,
     DecisionDetail,
     HistoryEvent,
     Overview,
-    ReasonCount,
     RunDetail,
 )
 from clausebound.db import Claim, Run
@@ -120,30 +117,34 @@ def _history(claim: Claim) -> list[HistoryEvent]:
 def _run_outcome(run: Run) -> str:
     if run.result is None:
         return f"{len(run.steps)} steps recorded."
-    return Step.model_validate(run.steps[-1].data).summary
+    steps = [Step.model_validate(row.data) for row in run.steps]
+    return " ".join(step.summary for step in steps if step.name in ("rules.assess", "route"))
 
 
 def _correction_names(corrections: Corrections) -> list[str]:
     fields = [name.replace("_", " ") for name, value in corrections.fields if value is not None]
     lines = [f"line {i + 1} read as {c.value.replace('_', ' ')}" for i, c in corrections.categories.items()]
-    checked = ["items checked against the document"] if corrections.lines_checked else []
-    return [
-        text[0].upper() + text[1:] if i == 0 else text for i, text in enumerate(fields + lines + checked)
-    ]
+    typed = ["treatments typed from the invoice"] if corrections.items else []
+    accepted = ["warnings about the invoice read and accepted"] if corrections.confirmed else []
+    names = fields + typed + lines + accepted
+    return [text[0].upper() + text[1:] if i == 0 else text for i, text in enumerate(names)]
 
 
 def _decision_event(claim: Claim) -> HistoryEvent:
     assert claim.decision is not None  # noqa: S101 - checked by the caller
     decision = claim.decision
+    run = next(run for run in claim.runs if run.id == decision.run_id)
+    assessment = Result.model_validate(run.result).assessment
+    advice = recommendation(assessment) if assessment else ""
     title = {
         "paid": f"Signed, {euros(decision.amount_cents)}",
         "refused": "Refused",
         "waiting": "Information requested from the member",
     }[claim.status]
     detail = {
-        "accept": "Recommendation accepted.",
-        "amend": f"Amount changed by a person: {decision.reason}",
-        "refuse": f"Refused by a person: {decision.reason}",
+        "accept": "The recommendation was followed.",
+        "amend": f"The recommendation was: {advice}. Another amount was signed because: {decision.reason}",
+        "refuse": f"The recommendation was: {advice}. It was refused because: {decision.reason}",
     }[decision.action]
     return HistoryEvent(at=decision.decided_at, actor="person", title=title, detail=detail)
 
@@ -155,7 +156,6 @@ def overview(claims: list[Claim]) -> Overview:
         for status in ("new", "ready", "review", "waiting", "paid", "refused")
     }
     decisions = [c.decision for c in claims if c.decision]
-    reasons = Counter(reason for s in by_status["review"] for reason in s.review_reasons)
     return Overview(
         to_analyse=len(by_status["new"]),
         ready=len(by_status["ready"]),
@@ -165,7 +165,6 @@ def overview(claims: list[Claim]) -> Overview:
         decided=len(decisions),
         paid_cents=sum(d.amount_cents for d in decisions),
         followed=sum(d.action == "accept" for d in decisions),
-        review_reasons=[ReasonCount(reason=r, claims=n) for r, n in reasons.most_common()],
         next_claims=sorted(
             by_status["review"] + by_status["ready"] + by_status["new"], key=lambda s: s.submitted_on
         )[:6],

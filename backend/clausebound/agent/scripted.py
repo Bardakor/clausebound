@@ -16,8 +16,7 @@ from clausebound.agent.provider import (
     ToolResult,
     UseTool,
 )
-from clausebound.domain.documents import amounts_in, dates_in
-from clausebound.domain.rules import euros
+from clausebound.domain.documents import LABELS, amounts_in, dates_in
 from clausebound.domain.types import (
     Assessment,
     Category,
@@ -26,20 +25,11 @@ from clausebound.domain.types import (
     Extraction,
     InvoiceHeader,
     LineItem,
-    Outcome,
 )
 
-_LABELS = {
-    "patient_name": r"patient(?: name)?",
-    "provider_registration": r"(?:registration|licen[cs]e)(?: (?:no|number))?",
-    "invoice_number": r"(?:invoice|receipt|bill) (?:no|number)",
-    "invoice_date": r"(?:invoice date|issued(?: on)?|billed on)",
-    "service_date": r"(?:date of (?:care|service|visit|treatment)|last session)",
-    "total_cents": r"(?:total(?: due| paid)?|amount paid)",
-}
 _LABELLED = {
     field: re.compile(rf"{label}\.?\s*:?\s+(?P<value>\S.*)", re.IGNORECASE)
-    for field, label in _LABELS.items()
+    for field, label in LABELS.items()
 }
 _COLUMNS = re.compile(r"\s{2,}")
 
@@ -84,11 +74,6 @@ class ScriptedProvider:
     async def act(
         self, items: tuple[LineItem, ...], provider_name: str | None, seen: tuple[ToolResult, ...]
     ) -> Reply[UseTool | Conclude]:
-        searched = {r.query for r in seen if r.tool == "search_policy"}
-        for item in items:
-            query = item.description[:200]
-            if query not in searched and len(searched) < 3:
-                return Reply(value=UseTool(tool="search_policy", query=query))
         return Reply(
             value=Conclude(
                 lines=tuple(
@@ -115,21 +100,8 @@ class UnavailableProvider(ScriptedProvider):
 def plain_reasons(assessment: Assessment) -> Explanation:
     """Reasons copied from the findings. Also the fallback when a model's text fails."""
     decisive = [f.summary for f in assessment.findings if f.status in ("fail", "attention")]
-    reasons = decisive or ["Every check passed and no limit was reached."]
+    reasons = decisive or ["The claim meets the conditions of the policy."]
     return Explanation(text=" ".join(reasons)[:700], clauses=assessment.clauses)
-
-
-def recommendation(assessment: Assessment) -> str:
-    """The sentence that says what to do. It is never written by a model."""
-    return {
-        Outcome.APPROVE: f"Reimburse {euros(assessment.payable_cents)}.",
-        Outcome.APPROVE_PARTIAL: (
-            f"Reimburse {euros(assessment.payable_cents)} of the {euros(assessment.billed_cents)} billed."
-        ),
-        Outcome.REJECT: "Refuse this claim.",
-        Outcome.REQUEST_INFORMATION: "Ask the member for a corrected or complete document.",
-        Outcome.ESCALATE: "A person has to decide which benefit applies.",
-    }[assessment.outcome]
 
 
 def _labelled_value(line: str) -> tuple[str | None, object]:

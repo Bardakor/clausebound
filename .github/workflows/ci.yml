@@ -73,8 +73,8 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - name: The types match the API
-        run: pnpm api && git diff --exit-code openapi.json src/api/schema.d.ts
+      - name: The types match the API, and the first page shows what the code answers
+        run: pnpm api && git diff --exit-code openapi.json src/api/schema.d.ts src/data/shown.json
       - run: pnpm test
       - run: pnpm build
 

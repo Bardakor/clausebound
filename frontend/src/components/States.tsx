@@ -19,9 +19,12 @@ export function Loaded<T>({
 
 function Loading({ what }: { what: string }) {
   return (
-    <p role="status" className="animate-arrive py-16 text-print-soft [animation-delay:300ms]">
-      Loading {what}…
-    </p>
+    <div role="status" className="py-16 text-print-soft">
+      <p className="animate-arrive [animation-delay:300ms]">Loading {what}…</p>
+      <p className="mt-1 animate-arrive text-sm [animation-delay:3s]">
+        The first visit of the day can take a few seconds.
+      </p>
+    </div>
   )
 }
 

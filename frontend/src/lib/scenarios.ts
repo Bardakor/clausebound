@@ -12,7 +12,7 @@ export const SCENARIOS = [
   },
   {
     to: '/claims/CLM-2049',
-    title: 'A model that stops answering',
+    title: 'An AI that stops answering',
     text: 'The first analysis fails three times, says so, and can be started again.',
   },
   {

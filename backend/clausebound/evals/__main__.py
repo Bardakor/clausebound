@@ -1,4 +1,4 @@
-"""uv run python -m clausebound.evals [--live] [--write]"""
+"""uv run python -m clausebound.evals [--live | --claude-code MODEL] [--trials N] [--write]"""
 
 import argparse
 import asyncio
@@ -14,7 +14,12 @@ from clausebound.evals.runner import evaluate
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="call the configured model (costs money)")
+    model = parser.add_mutually_exclusive_group()
+    model.add_argument("--live", action="store_true", help="call the configured model (costs money)")
+    model.add_argument(
+        "--claude-code", metavar="MODEL", help="call a model through your Claude Code sign-in"
+    )
+    parser.add_argument("--trials", type=int, default=1, help="runs of each case, the worst one counts")
     parser.add_argument("--write", action="store_true", help="save the report shown in the interface")
     options = parser.parse_args()
 
@@ -23,7 +28,14 @@ def main() -> int:
         from clausebound.agent.live import LiveProvider
 
         provider = LiveProvider
-    report = asyncio.run(evaluate(provider))
+    if options.claude_code:
+        from clausebound.agent.live import LiveProvider
+        from clausebound.evals.claude_code import claude_code
+
+        def provider() -> Provider:
+            return LiveProvider(claude_code(options.claude_code))
+
+    report = asyncio.run(evaluate(provider, options.trials))
     show(report)
     if options.write:
         REPORT_DIR.mkdir(exist_ok=True)
@@ -35,7 +47,7 @@ def main() -> int:
 
 
 def show(report: Report) -> None:
-    print(f"{report.provider} ({report.mode}), {len(report.cases)} cases")
+    print(f"{report.provider} ({report.mode}), {len(report.cases)} cases, {report.trials} run(s) of each")
     for metric in report.metrics:
         print(f"  {metric.label:<26}{metric.passed:>3}/{metric.total}")
     cost = "none" if report.cost_usd is None else f"${report.cost_usd:.4f}"

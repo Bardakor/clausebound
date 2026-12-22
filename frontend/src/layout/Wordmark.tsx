@@ -1,13 +1,19 @@
 import { Link } from 'react-router'
 
-/** The section sign of a policy clause, in marker yellow. It sits on the green header. */
+/** The sign of a policy clause, marked as evidence. */
 export function Wordmark() {
   return (
-    <Link to="/" className="flex h-14 items-center gap-1.5 font-display">
-      <span aria-hidden className="text-[1.75rem] leading-none font-extrabold text-marker">
+    <Link
+      to="/"
+      className="flex h-14 items-center gap-2.5 text-[1.0625rem] font-medium tracking-[-0.025em]"
+    >
+      <span
+        aria-hidden
+        className="marked grid size-6 place-items-center text-base leading-none text-[#171717]"
+      >
         §
       </span>
-      <span className="text-xl font-bold tracking-tight">Clausebound</span>
+      Clausebound
     </Link>
   )
 }

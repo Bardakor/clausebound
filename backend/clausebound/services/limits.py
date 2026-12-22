@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Address, ip_address, ip_network
 
 from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
@@ -16,7 +17,28 @@ from clausebound.services.errors import ServiceError
 def visitor_key(address: str) -> str:
     """A keyed hash, so stored keys cannot be turned back into addresses."""
     secret = settings().secret.get_secret_value().encode()
-    return hmac.new(secret, address.encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.new(secret, _network(address).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _network(address: str) -> str:
+    """One IPv6 connection owns a whole /64, so its addresses count as one visitor."""
+    try:
+        ip = ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(ip, IPv4Address):
+        return str(ip)
+    return str(ip.ipv4_mapped or ip_network((ip, 64), strict=False))
+
+
+async def admit(session: AsyncSession, key: str, *, limit: int, window: timedelta) -> None:
+    """Count a request before any work is done for it.
+
+    It is saved at once: a request refused later still counts, and the counter is not locked
+    while the work runs.
+    """
+    await consume(session, key, limit=limit, window=window)
+    await session.commit()
 
 
 async def consume(session: AsyncSession, key: str, *, limit: int, window: timedelta) -> None:

@@ -5,7 +5,7 @@ export function ClauseLink({ policy, clause, title }: { policy: string; clause: 
   return (
     <Link
       to={`/policies/${policy}#${clause}`}
-      className="font-semibold whitespace-nowrap underline decoration-line-strong underline-offset-4 hover:decoration-print"
+      className="font-medium whitespace-nowrap underline decoration-line-strong underline-offset-4 hover:decoration-print"
     >
       §{clause}
       {title && ` ${title}`}

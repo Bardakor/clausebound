@@ -27,7 +27,7 @@ export default defineConfig({
           env: { CLAUSEBOUND_SESSIONS_PER_HOUR: '500' },
         },
         {
-          command: 'pnpm exec vite build && pnpm exec vite preview',
+          command: 'pnpm build && pnpm exec vite preview',
           url: 'http://localhost:5181',
           env: { API_URL: 'http://localhost:8011', VITE_SITE_URL: 'http://localhost:5181' },
         },

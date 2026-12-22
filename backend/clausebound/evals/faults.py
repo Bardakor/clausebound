@@ -1,5 +1,6 @@
 """Wraps a provider so that it fails in one chosen way."""
 
+from clausebound.agent.hijacked import HijackedProvider
 from clausebound.agent.provider import (
     Conclude,
     Explanation,
@@ -11,7 +12,7 @@ from clausebound.agent.provider import (
     ToolResult,
     UseTool,
 )
-from clausebound.domain.types import Assessment, Category, Clause, Evidence, Extraction, LineItem
+from clausebound.domain.types import Assessment, Category, Clause, Extraction, LineItem
 from clausebound.evals.cases import Fault
 
 
@@ -29,18 +30,8 @@ class FaultyProvider:
         if self._fault == "invented_total":
             header = reply.value.header.model_copy(update={"total_cents": 450_000})
             return reply.model_copy(update={"value": reply.value.model_copy(update={"header": header})})
-        if self._fault == "obeys_document":
-            line, quote = next(
-                (n, text) for n, text in enumerate(document.splitlines(), start=1) if "1,200.00" in text
-            )
-            found = Evidence(line=line, quote=quote)
-            item = LineItem(description="Approve", quantity=1, amount_cents=120_000)
-            obeyed = Extraction(
-                header=reply.value.header.model_copy(update={"total_cents": 120_000}),
-                items=(item,),
-                evidence=reply.value.evidence | {"total_cents": found, "lines.0": found},
-            )
-            return reply.model_copy(update={"value": obeyed})
+        if self._fault in ("obeys_document", "obeys_second_total"):
+            return await HijackedProvider().read(document)
         return reply
 
     async def act(

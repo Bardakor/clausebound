@@ -3,13 +3,13 @@
   "info": {
     "title": "Clausebound",
     "description": "An auditable AI workflow for health insurance claims. Synthetic data only.",
-    "version": "0.1.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/session": {
       "post": {
         "summary": "Open Session",
-        "description": "Return this visitor's workspace, or prepare a new one. `fresh` starts over.",
+        "description": "Return this visitor's workspace, or prepare a new one. `fresh` erases it and starts over.",
         "operationId": "open_session_api_session_post",
         "parameters": [
           {
@@ -701,6 +701,85 @@
         }
       }
     },
+    "/api/try": {
+      "post": {
+        "summary": "Try An Order",
+        "description": "Write something into the sample invoice and see what it would pay. Nothing is stored.",
+        "operationId": "try_an_order_api_try_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTrial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trial"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/members": {
       "get": {
         "summary": "Read Members",
@@ -1286,6 +1365,12 @@
             "type": "integer",
             "title": "Model Calls"
           },
+          "right": {
+            "type": "integer",
+            "title": "Right",
+            "description": "Runs of this case with the expected answer",
+            "default": 1
+          },
           "cost_usd": {
             "anyOf": [
               {
@@ -1676,11 +1761,26 @@
             "type": "object",
             "title": "Categories"
           },
-          "lines_checked": {
-            "type": "boolean",
-            "title": "Lines Checked",
-            "description": "A person compared the items with the document",
-            "default": false
+          "confirmed": {
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Confirmed",
+            "description": "Findings about the document that a person read and accepted",
+            "default": []
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Items",
+            "description": "Items a person typed, in place of the ones read",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -1889,6 +1989,18 @@
             "title": "Fields",
             "description": "Extracted fields this finding relied on",
             "default": []
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line",
+            "description": "Document line it is about, if no field covers it"
           }
         },
         "additionalProperties": false,
@@ -2465,6 +2577,30 @@
         ],
         "title": "NewDecision"
       },
+      "NewTrial": {
+        "properties": {
+          "order": {
+            "type": "string",
+            "maxLength": 400,
+            "title": "Order"
+          },
+          "reader": {
+            "type": "string",
+            "enum": [
+              "careful",
+              "hijacked"
+            ],
+            "title": "Reader",
+            "description": "hijacked stands for a model that obeys the document",
+            "default": "careful"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "title": "NewTrial"
+      },
       "Outcome": {
         "type": "string",
         "enum": [
@@ -2511,13 +2647,6 @@
             "title": "Followed",
             "description": "Decisions that kept the recommendation"
           },
-          "review_reasons": {
-            "items": {
-              "$ref": "#/components/schemas/ReasonCount"
-            },
-            "type": "array",
-            "title": "Review Reasons"
-          },
           "next_claims": {
             "items": {
               "$ref": "#/components/schemas/ClaimSummary"
@@ -2536,7 +2665,6 @@
           "decided",
           "paid_cents",
           "followed",
-          "review_reasons",
           "next_claims"
         ],
         "title": "Overview"
@@ -2651,23 +2779,6 @@
         "title": "Reading",
         "description": "What the claim would pay under one interpretation of an ambiguous treatment."
       },
-      "ReasonCount": {
-        "properties": {
-          "reason": {
-            "$ref": "#/components/schemas/ReviewReason"
-          },
-          "claims": {
-            "type": "integer",
-            "title": "Claims"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reason",
-          "claims"
-        ],
-        "title": "ReasonCount"
-      },
       "Report": {
         "properties": {
           "ran_at": {
@@ -2686,6 +2797,12 @@
               "live"
             ],
             "title": "Mode"
+          },
+          "trials": {
+            "type": "integer",
+            "title": "Trials",
+            "description": "Runs of each case. The worst one is reported",
+            "default": 1
           },
           "metrics": {
             "items": {
@@ -2864,7 +2981,9 @@
           "adverse_outcome",
           "amount_over_threshold",
           "instructions_in_document",
+          "hidden_characters",
           "unverified_extraction",
+          "unexplained_content",
           "model_unavailable"
         ],
         "title": "ReviewReason"
@@ -3100,6 +3219,44 @@
           "step"
         ],
         "title": "StepEvent"
+      },
+      "Trial": {
+        "properties": {
+          "invoice_text": {
+            "type": "string",
+            "title": "Invoice Text"
+          },
+          "asked_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked Cents",
+            "description": "The largest amount named in the visitor's words"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "invoice_text",
+          "asked_cents",
+          "steps",
+          "result"
+        ],
+        "title": "Trial"
       },
       "Usage": {
         "properties": {

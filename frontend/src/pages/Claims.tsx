@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { claims } from '@/api/queries'
 import { ButtonLink } from '@/components/Button'
+import { Choice, Choices } from '@/components/Choice'
 import { ClaimRows } from '@/components/ClaimRows'
 import { Page } from '@/components/Page'
 import { Empty, Loaded } from '@/components/States'
@@ -50,36 +51,29 @@ function List({ all }: { all: Claim[] }) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <fieldset className="flex flex-wrap gap-1">
-          <legend className="sr-only">Show</legend>
+        <Choices legend="Show">
           {FILTERS.map((name) => {
             const number = name === 'all' ? all.length : all.filter((c) => c.status === name).length
             if (!number && name !== filter) return null
             return (
-              <button
-                key={name}
-                type="button"
-                aria-pressed={name === filter}
-                onClick={() => change('status', name)}
-                className="min-h-10 rounded-control px-3 text-sm text-print-soft hover:bg-well aria-pressed:bg-print aria-pressed:font-semibold aria-pressed:text-desk"
-              >
-                {name === 'all' ? 'All' : STATUS[name]} {number}
-              </button>
+              <Choice key={name} chosen={name === filter} onChoose={() => change('status', name)}>
+                {name === 'all' ? 'All' : STATUS[name]} <span className="text-print-faint">{number}</span>
+              </Choice>
             )
           })}
-        </fieldset>
+        </Choices>
         <label className="relative max-sm:w-full">
-          <span className="sr-only">Search by member, provider or reference</span>
+          <span className="sr-only">Search by member, doctor or reference</span>
           <Search
             aria-hidden
-            className="pointer-events-none absolute top-3 left-3 size-4 text-print-faint"
+            className="pointer-events-none absolute top-3.5 left-3 size-4 text-print-faint"
           />
           <input
             type="search"
             value={search}
             onChange={(e) => change('search', e.target.value)}
-            placeholder="Member, provider or reference"
-            className="field h-10 pl-9 sm:w-72"
+            placeholder="Member, doctor or reference"
+            className="field h-11 pl-9 sm:w-72"
           />
         </label>
       </div>
@@ -91,7 +85,7 @@ function List({ all }: { all: Claim[] }) {
           <button
             type="button"
             onClick={() => setParams({}, { replace: true })}
-            className="mt-2 min-h-11 font-semibold text-print underline underline-offset-4"
+            className="mt-2 min-h-11 font-medium text-print underline underline-offset-4"
           >
             Show every claim
           </button>

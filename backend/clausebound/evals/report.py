@@ -5,6 +5,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
+
 from clausebound.domain.types import Cents, Frozen, Outcome, ReviewReason
 from clausebound.evals.cases import Group
 
@@ -33,6 +35,7 @@ class CaseResult(Frozen):
     overpaid_cents: Cents
     duration_ms: float
     model_calls: int
+    right: int = Field(default=1, description="Runs of this case with the expected answer")
     cost_usd: Decimal | None
 
 
@@ -48,6 +51,7 @@ class Report(Frozen):
     ran_at: datetime
     provider: str
     mode: Literal["deterministic", "live"]
+    trials: int = Field(default=1, description="Runs of each case. The worst one is reported")
     metrics: tuple[Metric, ...]
     cases: tuple[CaseResult, ...]
     median_ms: float

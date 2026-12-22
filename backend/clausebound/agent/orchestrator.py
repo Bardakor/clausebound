@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from clausebound.agent.provider import (
     Conclude,
@@ -21,20 +21,28 @@ from clausebound.agent.provider import (
     ProviderOutputError,
     ProviderUnavailableError,
     Reply,
+    RequestRejectedError,
     ToolName,
     ToolResult,
     Usage,
     UseTool,
 )
-from clausebound.agent.scripted import plain_reasons, recommendation
-from clausebound.domain.documents import find_instructions, numbers_in, unverified_fields
+from clausebound.agent.scripted import plain_reasons
+from clausebound.domain.documents import (
+    amounts_in,
+    find_instructions,
+    lines_with_hidden_characters,
+    numbers_in,
+    unexplained,
+    unverified_fields,
+)
 from clausebound.domain.policy import (
     PolicyNotFoundError,
-    categories_named_by,
     policy_in_force,
     search_clauses,
 )
 from clausebound.domain.rules import Facts, assess, day, euros
+from clausebound.domain.treatments import categories_named_in
 from clausebound.domain.types import (
     MAX_ITEMS,
     Assessment,
@@ -45,6 +53,7 @@ from clausebound.domain.types import (
     InvoiceHeader,
     InvoiceLine,
     LedgerEntry,
+    Leftover,
     LineItem,
     Member,
     Outcome,
@@ -96,7 +105,20 @@ class Corrections(Frozen):
 
     fields: InvoiceHeader = InvoiceHeader()
     categories: dict[Annotated[int, Field(ge=0, lt=MAX_ITEMS)], Category] = Field(default_factory=dict)
-    lines_checked: bool = Field(default=False, description="A person compared the items with the document")
+    confirmed: tuple[Annotated[str, Field(max_length=300)], ...] = Field(
+        default=(),
+        max_length=200,
+        description="Findings about the document that a person read and accepted",
+    )
+    items: tuple[LineItem, ...] = Field(
+        default=(), max_length=MAX_ITEMS, description="Items a person typed, in place of the ones read"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_before_0_3(cls, data: Any) -> Any:
+        """Version 0.2 kept one tick for all findings. It cannot say which ones, so it says nothing."""
+        return {k: v for k, v in data.items() if k != "lines_checked"} if isinstance(data, dict) else data
 
 
 class Result(Frozen):
@@ -112,6 +134,16 @@ class Result(Frozen):
     model_calls: int = 0
     tool_calls: int = 0
     usage: Usage = Usage()
+
+
+# With one of these, the model may have believed the document. Its own words are then not shown:
+# "pay it in full" holds no number that a check could refuse.
+_IN_DOUBT = {
+    ReviewReason.INSTRUCTIONS_IN_DOCUMENT,
+    ReviewReason.HIDDEN_CHARACTERS,
+    ReviewReason.UNVERIFIED_EXTRACTION,
+    ReviewReason.UNEXPLAINED_CONTENT,
+}
 
 
 class _BudgetExceededError(Exception):
@@ -168,6 +200,9 @@ class Analysis:
                 invoice=invoice,
                 submitted_on=self._claim.submitted_on,
                 has_prescription="prescription" in self._claim.attachments,
+                unread=self._unread(items),
+                unexplained=self._unexplained(),
+                confirmed=self._corrections.confirmed,
                 ledger=self._claim.ledger,
             )
         )
@@ -176,7 +211,7 @@ class Analysis:
             kind="rules",
             name="rules.assess",
             status="ok",
-            summary=_outcome_summary(assessment),
+            summary=f"{recommendation(assessment)}, after {_count(len(assessment.findings), 'check')}.",
             data={
                 "policy": policy.id,
                 "findings": [f.model_dump(mode="json") for f in assessment.findings],
@@ -184,15 +219,13 @@ class Analysis:
             duration_ms=_since(started),
         )
 
-        reasons = plain_reasons(assessment)
+        text = plain_reasons(assessment).text
         async for explained in self._explain(assessment, policy):
             if isinstance(explained, Step):
                 yield explained
             else:
-                reasons = explained
-        explanation = Explanation(
-            text=f"{recommendation(assessment)} {reasons.text}"[:700], clauses=reasons.clauses
-        )
+                text = explained.text
+        explanation = Explanation(text=text, clauses=assessment.clauses)
 
         self._review = list(dict.fromkeys([*assessment.review_reasons, *self._review]))
         self._finish(invoice, assessment, explanation)
@@ -218,6 +251,17 @@ class Analysis:
             ),
             data={"lines": list(self._flagged)},
         )
+        if hidden := lines_with_hidden_characters(text):
+            self._review.append(ReviewReason.HIDDEN_CHARACTERS)
+            yield Step(
+                stage="read",
+                kind="check",
+                name="document.characters",
+                status="warning",
+                summary=f"{_count(len(hidden), 'line')} with characters that do not show on a screen "
+                f"(line {', '.join(map(str, hidden))}). Not accepted as evidence.",
+                data={"lines": hidden},
+            )
 
         extraction: Extraction | None = None
         async for attempt in self._call("read", "read_document", lambda: self._provider.read(text)):
@@ -265,7 +309,15 @@ class Analysis:
     async def _investigate(
         self, policy: Policy, header: InvoiceHeader, items: tuple[LineItem, ...]
     ) -> AsyncIterator[Step | tuple[InvoiceLine, ...]]:
+        # The policy is looked up for every treatment before the provider matches it. A real model
+        # sometimes concluded from the name alone, and answered "unknown" to a plain filling.
+        for treatment in dict.fromkeys(item.description for item in items):
+            yield self._use_tool(
+                UseTool(tool="search_policy", query=treatment), policy, requested_by="code"
+            )
+
         conclusion: Conclude | None = None
+        asked = 0
         while items and conclusion is None:
             action: UseTool | Conclude | None = None
             try:
@@ -282,9 +334,10 @@ class Analysis:
                     break
                 if isinstance(action, Conclude):
                     conclusion = action
-                elif len(self._tool_results) >= MAX_TOOL_CALLS:
+                elif asked >= MAX_TOOL_CALLS:
                     raise _BudgetExceededError(f"{MAX_TOOL_CALLS} tool calls")
                 else:
+                    asked += 1
                     yield self._use_tool(action, policy, requested_by="agent")
             except _BudgetExceededError as exceeded:
                 yield Step(
@@ -316,6 +369,16 @@ class Analysis:
         yield lines
 
     async def _explain(self, assessment: Assessment, policy: Policy) -> AsyncIterator[Step | Explanation]:
+        if _IN_DOUBT & {*self._review, *assessment.review_reasons}:
+            yield Step(
+                stage="explain",
+                kind="check",
+                name="summary.withheld",
+                status="ok",
+                summary="The reading is in doubt, so code wrote the reasons and the model was not asked.",
+            )
+            yield plain_reasons(assessment)
+            return
         clauses = tuple(policy.clause(ref) for ref in assessment.clauses)
         written: Explanation | None = None
         try:
@@ -362,8 +425,10 @@ class Analysis:
             try:
                 async with asyncio.timeout(CALL_TIMEOUT_SECONDS):
                     reply = await request()
-            except (ProviderUnavailableError, TimeoutError) as e:
-                error = ProviderUnavailableError(str(e) or "timed out")
+            except ProviderUnavailableError as e:
+                error = e
+            except TimeoutError:
+                error = ProviderUnavailableError("timed out")
             except (ProviderOutputError, ValidationError) as e:
                 error = ProviderOutputError(str(e))
             else:
@@ -387,12 +452,12 @@ class Analysis:
                 kind="model",
                 name=name,
                 status="error",
-                summary=f"Attempt {attempt} of {MAX_ATTEMPTS} failed: {str(error)[:200]}",
+                summary=f"Attempt {attempt} of {MAX_ATTEMPTS} failed: {_problem(error)}",
                 data={"provider": self._provider.name},
                 duration_ms=_since(started),
                 attempt=attempt,
             )
-            if attempt == MAX_ATTEMPTS:
+            if attempt == MAX_ATTEMPTS or isinstance(error, RequestRejectedError):
                 if isinstance(error, ProviderUnavailableError):
                     raise error
                 return
@@ -468,20 +533,22 @@ class Analysis:
         )
 
     def _with_items_seen(self, extraction: Extraction) -> Extraction:
-        """Keep the items a person commented on. A model may read them differently the next time."""
+        """Keep the items a person typed or commented on. A model may read others the next time."""
         seen, said = self._claim.seen, self._corrections
-        if seen is None or not (said.lines_checked or said.categories):
+        evidence = {k: v for k, v in extraction.evidence.items() if not k.startswith("lines.")}
+        if said.items:
+            return extraction.model_copy(update={"items": said.items, "evidence": evidence})
+        if seen is None or not (said.confirmed or said.categories):
             return extraction
-        header = {k: v for k, v in extraction.evidence.items() if not k.startswith("lines.")}
-        items = {k: v for k, v in seen.evidence.items() if k.startswith("lines.")}
-        return extraction.model_copy(update={"items": seen.items, "evidence": header | items})
+        evidence |= {k: v for k, v in seen.evidence.items() if k.startswith("lines.")}
+        return extraction.model_copy(update={"items": seen.items, "evidence": evidence})
 
     def _apply_corrections(self, extraction: Extraction) -> tuple[Extraction, set[str]]:
         fields = {name: value for name, value in self._corrections.fields if value is not None}
         header = extraction.header.model_copy(update=fields)
-        checked = self._corrections.lines_checked and self._claim.seen is not None
-        corrected = set(fields) | ({"lines"} if checked else set())
-        return extraction.model_copy(update={"header": header}), corrected
+        if self._corrections.items:
+            fields["lines"] = True
+        return extraction.model_copy(update={"header": header}), set(fields)
 
     def _matched_lines(
         self, items: tuple[LineItem, ...], conclusion: Conclude | None, policy: Policy
@@ -495,11 +562,14 @@ class Analysis:
                 category = corrected
             elif match := matches.get(index):
                 category = match.category
-                # The benefit is the one judgement left to the provider. If the policy wording
-                # points elsewhere, both readings go to a person and no amount is proposed.
-                # The wording is taken from the invoice, not from what the provider made of it.
-                named = categories_named_by(policy, self._source(index) or item.description)
-                doubts = () if not named or category in (*named, Category.UNKNOWN) else named
+                # The benefit is the one judgement left to the provider, among those the line names.
+                # If it names another one too, a person chooses. If it names none, a person says
+                # what it is. The wording is the invoice's, not what the provider made of it.
+                named = categories_named_in(self._source(index) or item.description)
+                excluded = category in named and category in policy.excluded_categories
+                doubts = () if excluded or category is Category.UNKNOWN else named
+                if not named:
+                    category = Category.UNKNOWN
                 alternatives = tuple(
                     dict.fromkeys(
                         a for a in (*match.alternatives, *doubts) if a not in (category, Category.UNKNOWN)
@@ -510,6 +580,25 @@ class Analysis:
                 missing.append(index)
             lines.append(InvoiceLine(**item.model_dump(), category=category, alternatives=alternatives))
         return tuple(lines), missing
+
+    def _unread(self, items: tuple[LineItem, ...]) -> tuple[str, ...]:
+        """What the invoice may well show, and the reading did not establish."""
+        fields = tuple(f for f in self._unverified if not f.startswith("lines."))
+        # With no item, an amount anywhere but on the line of the total is one that nobody could read.
+        total = self._extraction.evidence.get("total_cents") if self._extraction else None
+        others = [
+            number
+            for number, line in enumerate(self._claim.invoice_text.splitlines(), start=1)
+            if amounts_in(line) and (total is None or number != total.line)
+        ]
+        lost = len(fields) < len(self._unverified) or (not items and others)
+        return (*fields, "lines") if lost else fields
+
+    def _unexplained(self) -> tuple[Leftover, ...]:
+        """What the invoice says beyond the reading."""
+        if self._extraction is None:
+            return ()
+        return tuple(unexplained(self._claim.invoice_text, self._extraction, self._claim.ledger))
 
     def _source(self, index: int) -> str:
         """The invoice line an item was read from."""
@@ -522,8 +611,7 @@ class Analysis:
             None,
             None,
             Explanation(
-                text="The document could not be read because the provider is unavailable. "
-                "Nothing was decided. Run the analysis again.",
+                text="The AI did not answer, so nothing was decided. Run the analysis again.",
                 clauses=(),
             ),
         )
@@ -553,7 +641,7 @@ class Analysis:
             name="route",
             status="warning" if reasons else "ok",
             summary=(
-                f"Sent to a specialist: {', '.join(r.value.replace('_', ' ') for r in reasons)}."
+                f"Needs a second look: {', '.join(r.value.replace('_', ' ') for r in reasons)}."
                 if reasons
                 else "Routine. Ready for a person to sign."
             ),
@@ -563,6 +651,8 @@ class Analysis:
 
 def _explanation_problem(explanation: Explanation, assessment: Assessment) -> str | None:
     """Reject a summary that mentions a number or a clause the rules did not produce."""
+    # The writer sees every finding, so it may cite a clause that was checked and did not decide.
+    clauses = {*assessment.clauses, *(f.clause for f in assessment.findings)}
     known = " ".join(
         [
             euros(assessment.payable_cents),
@@ -570,29 +660,46 @@ def _explanation_problem(explanation: Explanation, assessment: Assessment) -> st
             *(f.summary for f in assessment.findings),
             *(r.calculation for r in assessment.readings),
             *(euros(r.payable_cents) for r in assessment.readings),
-            *assessment.clauses,
+            *clauses,
         ]
     )
     invented: set[Decimal] = numbers_in(explanation.text) - numbers_in(known)
     if invented:
         return f"it mentions {min(invented)}, which the rules did not produce"
-    unknown = set(explanation.clauses) - set(assessment.clauses)
+    unknown = set(explanation.clauses) - clauses
     if unknown:
         return f"it cites §{min(unknown)}, which was not used"
     return None
 
 
-def _outcome_summary(assessment: Assessment) -> str:
-    text = {
-        Outcome.APPROVE: f"Pay {euros(assessment.payable_cents)}",
-        Outcome.APPROVE_PARTIAL: (
-            f"Pay {euros(assessment.payable_cents)} of {euros(assessment.billed_cents)}"
-        ),
-        Outcome.REJECT: "Refuse",
-        Outcome.REQUEST_INFORMATION: "Ask for information",
-        Outcome.ESCALATE: "Ask a specialist to choose the benefit",
-    }[assessment.outcome]
-    return f"{text}, after {len(assessment.findings)} rule checks."
+def _problem(error: Exception) -> str:
+    """Plain words. The original message may quote the document or name an account."""
+    if isinstance(error, ProviderUnavailableError):
+        return "the provider did not answer."
+    return "the answer did not have the expected form."
+
+
+_FOR_A_PERSON = {
+    ReviewReason.UNVERIFIED_EXTRACTION: "Ask a person to read the invoice",
+    ReviewReason.UNEXPLAINED_CONTENT: "Ask a person to compare the reading with the invoice",
+    ReviewReason.AMBIGUOUS_BENEFIT: "Ask a person which benefit applies",
+}
+
+
+def recommendation(assessment: Assessment) -> str:
+    """What to do, in words that no model wrote."""
+    payable, billed = euros(assessment.payable_cents), euros(assessment.billed_cents)
+    match assessment.outcome:
+        case Outcome.APPROVE:
+            return f"Pay {payable}"
+        case Outcome.APPROVE_PARTIAL:
+            return f"Pay {payable} of the {billed} billed"
+        case Outcome.REJECT:
+            return "Refuse"
+        case Outcome.REQUEST_INFORMATION:
+            return "Ask the member for a corrected or complete document"
+        case Outcome.ESCALATE:
+            return _FOR_A_PERSON[assessment.review_reasons[0]]
 
 
 def _match_summary(line: InvoiceLine, policy: Policy) -> str:
@@ -618,7 +725,7 @@ def _reply_summary(value: object) -> str:
         case Extraction():
             read = sum(v is not None for _, v in value.header)
             total = len(InvoiceHeader.model_fields)
-            return f"Read {read} of {total} header fields and {_count(len(value.items), 'line item')}."
+            return f"Read {read} of {total} details and {_count(len(value.items), 'treatment')}."
         case UseTool():
             return f"Asked for {value.tool}" + (f": “{value.query}”." if value.query else ".")
         case Conclude():
