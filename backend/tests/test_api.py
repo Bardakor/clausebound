@@ -45,6 +45,15 @@ async def read(client: AsyncClient, reference: str) -> dict[str, Any]:
     return claim
 
 
+async def add(client: AsyncClient, items: str, total: str) -> str:
+    invoice = (
+        "Test Street Practice\nRegistration no: TS-1\nInvoice no: T-1\nInvoice date: 2026-12-01\n"
+        f"Date of care: 2026-12-01\nPatient: Ines Okafor\n{items}\nTotal due: €{total}"
+    )
+    added = await client.post("/api/claims", json={"member_id": "M-1001", "invoice_text": invoice})
+    return str(added.json()["reference"])
+
+
 async def decide(client: AsyncClient, claim: dict[str, Any], action: str, **body: Any) -> Response:
     return await client.post(
         f"/api/claims/{claim['reference']}/decision",
@@ -85,8 +94,11 @@ class TestWorkspace:
         await analyse(client, "CLM-2041")
         await client.post("/api/session")
         assert (await read(client, "CLM-2041"))["status"] == "ready"
+        old = client.cookies["clausebound_workspace"]
         await client.post("/api/session?fresh=true")
         assert (await read(client, "CLM-2041"))["status"] == "new"
+        client.cookies.set("clausebound_workspace", old)
+        assert code(await client.get("/api/claims")) == (401, "no_workspace")
 
 
 class TestAnalysis:
@@ -139,7 +151,7 @@ class TestAnalysis:
     async def test_an_outage_loses_nothing_and_the_next_run_recovers(self, client: AsyncClient) -> None:
         await analyse(client, "CLM-2049")
         claim = await read(client, "CLM-2049")
-        assert claim["review_reasons"] == ["model_unavailable"]
+        assert (claim["status"], claim["review_reasons"]) == ("new", ["model_unavailable"])
         assert code(await decide(client, claim, "accept")) == (409, "no_recommendation")
         await analyse(client, "CLM-2049")
         assert (await read(client, "CLM-2049"))["payable_cents"] == 5000
@@ -277,6 +289,37 @@ class TestDecision:
         await analyse(client, second)
         assert (await read(client, second))["payable_cents"] == 0
 
+    async def test_a_claim_with_an_accepted_warning_can_be_signed(self, client: AsyncClient) -> None:
+        visits = "General consultation    1    45.00\nSecond consultation    1    45.00"
+        reference = await add(client, visits, "90.00")
+        await analyse(client, reference)
+        claim = await read(client, reference)
+        assert claim["outcome"] == "escalate"
+        assert code(await decide(client, claim, "accept")) == (422, "benefit_not_chosen")
+        warnings = [f["summary"] for f in claim["runs"][-1]["result"]["assessment"]["findings"]][-1:]
+        await analyse(client, reference, confirmed=warnings)
+        claim = await read(client, reference)
+        assert claim["payable_cents"] == 9000
+        assert (await decide(client, claim, "accept")).status_code == 200
+
+    async def test_an_open_question_can_be_refused(self, client: AsyncClient) -> None:
+        paid = "General consultation    1    45.00\nAlready paid by your insurer"
+        reference = await add(client, paid, "45.00")
+        await analyse(client, reference)
+        claim = await read(client, reference)
+        response = await decide(client, claim, "refuse", reason="Paid by another insurer")
+        assert response.status_code == 200
+
+    async def test_a_visit_paid_since_the_analysis_is_not_paid_again(self, client: AsyncClient) -> None:
+        first = await add(client, "General consultation    1    45.00", "45.00")
+        second = await add(client, "Follow-up consultation    1    44.00", "44.00")
+        for reference in (first, second):
+            await analyse(client, reference)
+        waiting = await read(client, second)
+        assert waiting["payable_cents"] == 4400
+        assert (await decide(client, await read(client, first), "accept")).status_code == 200
+        assert code(await decide(client, waiting, "accept")) == (409, "recommendation_stale")
+
     async def test_an_older_analysis_cannot_be_signed(self, client: AsyncClient) -> None:
         old = await read(client, "CLM-2043")
         await analyse(client, "CLM-2043")
@@ -324,7 +367,32 @@ class TestNewClaims:
         body = {"member_id": "M-1001", "invoice_text": "<script>alert(1)</script> \x07 nothing useful here"}
         reference = (await client.post("/api/claims", json=body)).json()["reference"]
         assert (await analyse(client, reference)).status_code == 200
-        assert (await read(client, reference))["outcome"] == "request_information"
+        claim = await read(client, reference)
+        assert (claim["outcome"], claim["payable_cents"]) == ("escalate", 0)
+
+    async def test_a_person_can_type_what_the_reader_could_not_read(self, client: AsyncClient) -> None:
+        text = (
+            "Harbour Clinic, registration HC-1, receipt R-7 of 1 December 2026. Received from Ines Okafor "
+            "the sum of €45.00 for one general consultation on 1 December 2026."
+        )
+        body = {"member_id": "M-1001", "invoice_text": text}
+        reference = (await client.post("/api/claims", json=body)).json()["reference"]
+        await analyse(client, reference)
+        claim = await read(client, reference)
+        assert (claim["outcome"], claim["review_reasons"]) == ("escalate", ["unverified_extraction"])
+        fields = {
+            "patient_name": "Ines Okafor",
+            "provider_name": "Harbour Clinic",
+            "provider_registration": "HC-1",
+            "invoice_number": "R-7",
+            "invoice_date": "2026-12-01",
+            "service_date": "2026-12-01",
+            "total_cents": 4500,
+        }
+        item = {"description": "General consultation", "quantity": 1, "amount_cents": 4500}
+        await analyse(client, reference, fields=fields, items=[item])
+        claim = await read(client, reference)
+        assert (claim["outcome"], claim["payable_cents"]) == ("approve", 4500)
 
 
 class TestSafety:
@@ -335,6 +403,11 @@ class TestSafety:
         path = await client.get("/api/claims/CLM-%00")
         for response in (reason, field, path):
             assert code(response) == (422, "invalid_request")
+
+    async def test_corrections_stored_before_0_3_are_still_read(self) -> None:
+        """Desks opened just before a deployment live on for a day."""
+        stored = {"fields": {}, "categories": {"0": "osteopathy"}, "lines_checked": True}
+        assert Corrections.model_validate(stored).confirmed == ()
 
     async def test_corrections_are_limited_to_the_items_an_invoice_can_hold(
         self, client: AsyncClient

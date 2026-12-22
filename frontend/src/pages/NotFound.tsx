@@ -5,9 +5,14 @@ export function NotFound() {
   return (
     <Page
       title="This page does not exist"
-      lead="The address may be wrong, or the claim was in a workspace that has expired."
+      lead="The address may be wrong, or the claim was on a desk that has closed."
     >
-      <ButtonLink to="/claims">See the claims</ButtonLink>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <ButtonLink to="/">Go to the first page</ButtonLink>
+        <ButtonLink to="/claims" look="quiet">
+          See the claims
+        </ButtonLink>
+      </div>
     </Page>
   )
 }

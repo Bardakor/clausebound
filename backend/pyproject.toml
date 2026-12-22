@@ -1,6 +1,6 @@
 [project]
 name = "clausebound"
-version = "0.1.0"
+version = "0.3.0"
 description = "An auditable AI workflow for health insurance claims. Synthetic data only."
 license = "MIT"
 requires-python = ">=3.13"

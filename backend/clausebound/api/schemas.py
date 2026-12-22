@@ -20,6 +20,7 @@ from clausebound.domain.types import (
 ClaimStatus = Literal["new", "ready", "review", "waiting", "paid", "refused"]
 RunStatus = Literal["running", "completed", "interrupted"]
 Action = Literal["accept", "amend", "refuse"]
+Reader = Literal["careful", "hijacked"]
 
 
 class ErrorDetail(BaseModel):
@@ -97,6 +98,20 @@ class NewClaim(Storable):
     has_prescription: bool = False
 
 
+class NewTrial(Storable):
+    order: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)]
+    reader: Reader = Field(
+        default="careful", description="hijacked stands for a model that obeys the document"
+    )
+
+
+class Trial(BaseModel):
+    invoice_text: str
+    asked_cents: int | None = Field(description="The largest amount named in the visitor's words")
+    steps: list[Step]
+    result: Result
+
+
 class NewDecision(Storable):
     run_id: UUID
     action: Action
@@ -124,11 +139,6 @@ class RunEvent(RootModel[StepEvent | FinishedEvent | FailedEvent]):
     root: StepEvent | FinishedEvent | FailedEvent = Field(discriminator="type")
 
 
-class ReasonCount(BaseModel):
-    reason: ReviewReason
-    claims: int
-
-
 class Overview(BaseModel):
     to_analyse: int
     ready: int
@@ -138,5 +148,4 @@ class Overview(BaseModel):
     decided: int
     paid_cents: int
     followed: int = Field(description="Decisions that kept the recommendation")
-    review_reasons: list[ReasonCount]
     next_claims: list[ClaimSummary]

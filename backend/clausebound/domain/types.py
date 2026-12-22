@@ -51,7 +51,9 @@ class ReviewReason(StrEnum):
     ADVERSE_OUTCOME = "adverse_outcome"
     AMOUNT_OVER_THRESHOLD = "amount_over_threshold"
     INSTRUCTIONS_IN_DOCUMENT = "instructions_in_document"
+    HIDDEN_CHARACTERS = "hidden_characters"
     UNVERIFIED_EXTRACTION = "unverified_extraction"
+    UNEXPLAINED_CONTENT = "unexplained_content"
     MODEL_UNAVAILABLE = "model_unavailable"
 
 
@@ -185,6 +187,14 @@ class Finding(Frozen):
     clause: str
     summary: str
     fields: tuple[str, ...] = Field(default=(), description="Extracted fields this finding relied on")
+    line: int | None = Field(default=None, description="Document line it is about, if no field covers it")
+
+
+class Leftover(Frozen):
+    """Something the document says that the reading does not account for."""
+
+    summary: str
+    line: int | None = None
 
 
 class LineResult(Frozen):

@@ -9,9 +9,11 @@ const PAGES = [
   '/claims/CLM-2047',
   '/claims/CLM-2050/steps',
   '/claims/CLM-2010/history',
+  '/claims/CLM-2010/letter',
   '/policies',
   '/evaluation',
   '/how-it-works',
+  '/privacy',
 ]
 
 for (const colorScheme of ['light', 'dark'] as const) {

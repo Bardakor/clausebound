@@ -12,9 +12,15 @@ from fastapi import Cookie, Depends, FastAPI, Header, Path, Request, Response, s
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clausebound.agent.hijacked import HijackedProvider
 from clausebound.agent.orchestrator import Corrections, Step
+from clausebound.agent.scripted import ScriptedProvider
+from clausebound.api.errors import error_response
+from clausebound.api.guard import Guard
 from clausebound.api.schemas import (
     ClaimDetail,
     ClaimSummary,
@@ -24,14 +30,17 @@ from clausebound.api.schemas import (
     FinishedEvent,
     NewClaim,
     NewDecision,
+    NewTrial,
     Overview,
     RunEvent,
     Session,
     StepEvent,
+    Trial,
 )
 from clausebound.api.views import claim_detail, claim_summary, overview
 from clausebound.config import settings
 from clausebound.db import Run, Workspace, get_session, sessions
+from clausebound.domain.documents import amounts_in
 from clausebound.domain.policy import all_policies
 from clausebound.domain.samples import members
 from clausebound.domain.types import Member, Policy
@@ -41,8 +50,9 @@ from clausebound.logs import configure_logging
 from clausebound.services.claims import create_claim, get_claim, list_claims, past_payments
 from clausebound.services.decisions import decide
 from clausebound.services.errors import ServiceError
-from clausebound.services.limits import consume, visitor_key
+from clausebound.services.limits import admit, visitor_key
 from clausebound.services.runs import start_run, stream_run
+from clausebound.services.trial import try_order
 from clausebound.services.workspaces import LIFETIME, create_workspace, find_workspace
 
 configure_logging()
@@ -50,12 +60,14 @@ log = logging.getLogger("clausebound.api")
 
 COOKIE = "clausebound_workspace"
 HOUR = timedelta(hours=1)
+TRIES_PER_HOUR = 120
 
 app = FastAPI(
     title="Clausebound",
-    version="0.1.0",
+    version="0.3.0",
     description="An auditable AI workflow for health insurance claims. Synthetic data only.",
-    docs_url="/api/docs",
+    # The page loads its script from a CDN, so visitors of the public site never get it.
+    docs_url=None if settings().behind_proxy else "/api/docs",
     openapi_url="/api/openapi.json",
     redoc_url=None,
     responses={code: {"model": ErrorResponse} for code in (401, 404, 409, 422, 429)},
@@ -63,6 +75,8 @@ app = FastAPI(
 
 
 # --- Request handling -----------------------------------------------------------------
+
+app.add_middleware(Guard)
 
 
 @app.middleware("http")
@@ -73,7 +87,9 @@ async def log_request(request: Request, call_next: Callable[[Request], Awaitable
         response = await call_next(request)
     except Exception:
         log.exception("request failed", extra={"request": request_id, "path": request.url.path})
-        response = _error(500, "internal_error", f"Something failed on our side. Reference: {request_id}.")
+        response = error_response(
+            500, "internal_error", f"Something failed on our side. Reference: {request_id}."
+        )
     response.headers["X-Request-Id"] = request_id
     response.headers["Cache-Control"] = "no-store"
     log.info(
@@ -89,21 +105,23 @@ async def log_request(request: Request, call_next: Callable[[Request], Awaitable
     return response
 
 
+@app.exception_handler(OperationalError)
+@app.exception_handler(PoolTimeoutError)
+async def database_unavailable(_: Request, error: Exception) -> JSONResponse:
+    log.error("database unavailable", exc_info=error)
+    return error_response(503, "database_unavailable", "The demo is not answering. Try again in a minute.")
+
+
 @app.exception_handler(ServiceError)
 async def service_error(_: Request, error: ServiceError) -> JSONResponse:
-    return _error(error.status, error.code, error.message)
+    return error_response(error.status, error.code, error.message)
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_: Request, error: RequestValidationError) -> JSONResponse:
     first = error.errors()[0]
     where = ".".join(str(part) for part in first["loc"][1:])
-    return _error(422, "invalid_request", f"{where}: {first['msg']}" if where else first["msg"])
-
-
-def _error(status_code: int, code: str, message: str) -> JSONResponse:
-    body = ErrorResponse(error=ErrorDetail(code=code, message=message))
-    return JSONResponse(body.model_dump(), status_code)
+    return error_response(422, "invalid_request", f"{where}: {first['msg']}" if where else first["msg"])
 
 
 Db = Annotated[AsyncSession, Depends(get_session)]
@@ -140,13 +158,13 @@ async def open_session(
     clausebound_workspace: Annotated[UUID | None, Cookie()] = None,
     fresh: bool = False,
 ) -> Session:
-    """Return this visitor's workspace, or prepare a new one. `fresh` starts over."""
+    """Return this visitor's workspace, or prepare a new one. `fresh` erases it and starts over."""
     workspace = None
     if clausebound_workspace and not fresh:
         workspace = await find_workspace(db, clausebound_workspace)
     if workspace is None:
-        await consume(db, f"session:{who}", limit=settings().sessions_per_hour, window=HOUR)
-        workspace = await create_workspace(db)
+        await admit(db, f"session:{who}", limit=settings().sessions_per_hour, window=HOUR)
+        workspace = await create_workspace(db, replaces=clausebound_workspace)
         response.set_cookie(
             COOKIE,
             str(workspace.id),
@@ -178,7 +196,7 @@ async def read_claims(db: Db, workspace: CurrentWorkspace) -> list[ClaimSummary]
 
 @app.post("/api/claims", status_code=status.HTTP_201_CREATED)
 async def add_claim(db: Db, workspace: CurrentWorkspace, who: Visitor, body: NewClaim) -> ClaimSummary:
-    await consume(db, f"claim:{who}", limit=30, window=HOUR)
+    await admit(db, f"claim:{who}", limit=30, window=HOUR)
     claim = await create_claim(
         db,
         workspace.id,
@@ -211,7 +229,7 @@ async def analyse_claim(
     idempotency_key: Annotated[str, Header(min_length=8, max_length=64)],
 ) -> StreamingResponse:
     """Analyse a claim and stream each step. Sending the same key again replays the same run."""
-    await consume(db, f"run:{who}", limit=120, window=HOUR)
+    await admit(db, f"run:{who}", limit=120, window=HOUR)
     started = await start_run(
         db, workspace.id, reference, idempotency_key=idempotency_key, corrections=corrections
     )
@@ -266,6 +284,19 @@ async def sign_claim(
     return claim_detail(claim, await past_payments(db, workspace.id, claim.member_id))
 
 
+# --- First page -----------------------------------------------------------------------
+
+
+@app.post("/api/try")
+async def try_an_order(db: Db, who: Visitor, body: NewTrial) -> Trial:
+    """Write something into the sample invoice and see what it would pay. Nothing is stored."""
+    await admit(db, f"try:{who}", limit=TRIES_PER_HOUR, window=HOUR)
+    provider = HijackedProvider() if body.reader == "hijacked" else ScriptedProvider()
+    text, steps, result = await try_order(body.order, provider)
+    asked = max(amounts_in(body.order), default=None)
+    return Trial(invoice_text=text, asked_cents=asked, steps=steps, result=result)
+
+
 # --- Reference data -------------------------------------------------------------------
 
 
@@ -288,8 +319,7 @@ async def read_evaluation() -> Reports:
 @app.post("/api/evaluation")
 async def run_evaluation(db: Db, who: Visitor) -> Report:
     """Run the same cases again on this server, always with the deterministic provider."""
-    await consume(db, f"evaluation:{who}", limit=10, window=HOUR)
-    await db.commit()
+    await admit(db, f"evaluation:{who}", limit=10, window=HOUR)
     return await evaluate()
 
 

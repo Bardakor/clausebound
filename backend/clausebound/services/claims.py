@@ -4,12 +4,12 @@ import hashlib
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from clausebound.agent.orchestrator import ClaimFile
-from clausebound.db import Claim, Payment, Run
+from clausebound.db import Claim, Payment, Run, Workspace
 from clausebound.domain.samples import members
 from clausebound.domain.types import Category, Extraction, LedgerEntry, Outcome, ReviewReason
 from clausebound.services.errors import ServiceError, not_found
@@ -34,10 +34,20 @@ async def get_claim(
 
 
 async def list_claims(session: AsyncSession, workspace_id: UUID) -> list[Claim]:
+    """Every claim, each with its last completed run only. A run is heavy, and a list shows no more."""
+    last_runs = (
+        select(Run.claim_id, func.max(Run.number))
+        .join(Claim, Claim.id == Run.claim_id)
+        .where(Claim.workspace_id == workspace_id, Run.status == "completed")
+        .group_by(Run.claim_id)
+    )
     query = (
         select(Claim)
         .where(Claim.workspace_id == workspace_id)
-        .options(selectinload(Claim.runs), selectinload(Claim.decision))
+        .options(
+            selectinload(Claim.runs.and_(tuple_(Run.claim_id, Run.number).in_(last_runs))),
+            selectinload(Claim.decision),
+        )
         .order_by(Claim.reference.desc())
     )
     return list(await session.scalars(query))
@@ -54,6 +64,8 @@ async def create_claim(
 ) -> Claim:
     if member_id not in members():
         raise ServiceError(422, "unknown_member", "Choose a member from the list.")
+    # Two claims added at once would otherwise take the same reference.
+    await session.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
     count, latest = (
         await session.execute(
             select(func.count(), func.max(Claim.reference)).where(Claim.workspace_id == workspace_id)
@@ -150,5 +162,6 @@ async def claim_file(session: AsyncSession, claim: Claim) -> ClaimFile:
 
 
 def status_after_run(outcome: Outcome | None, reasons: tuple[ReviewReason, ...]) -> str:
-    """Routine claims wait for a signature, the others for a specialist."""
-    return "review" if outcome is None or reasons else "ready"
+    """Routine claims wait for a signature, the others for a specialist. Without an outcome the AI
+    never answered, and the claim still has to be analysed."""
+    return "new" if outcome is None else "review" if reasons else "ready"

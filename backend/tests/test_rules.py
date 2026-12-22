@@ -14,6 +14,7 @@ from clausebound.domain.types import (
     Invoice,
     InvoiceLine,
     LedgerEntry,
+    Leftover,
     Member,
     Outcome,
     ReviewReason,
@@ -221,6 +222,11 @@ class TestReview:
         assert result.clauses == ("5.1",)
         assert result.review_reasons == (ReviewReason.ADVERSE_OUTCOME,)
 
+    @pytest.mark.parametrize("category", [Category.COSMETIC, Category.SUNGLASSES, Category.FITNESS])
+    def test_an_exclusion_reads_as_a_sentence(self, category: Category) -> None:
+        result = assess(facts(line(category, 25000)))
+        assert result.lines[0].calculation == "Not covered by this policy"
+
     def test_an_excluded_line_does_not_sink_the_others(self) -> None:
         result = assess(facts(line(Category.DENTAL_CARE, 10000), line(Category.COSMETIC, 20000)))
         assert result.outcome is Outcome.APPROVE_PARTIAL
@@ -257,6 +263,54 @@ class TestReview:
             (Category.OSTEOPATHY, 3000 + 4500),
         ]
         assert "dental_care" in result.readings[0].calculation
+
+    def test_what_the_reading_left_out_goes_to_a_person(self) -> None:
+        result = assess(
+            facts(
+                line(Category.CONSULTATION, 4500),
+                unexplained=(Leftover(line=9, summary="Line 9 shows €900.00."),),
+            )
+        )
+        assert (result.outcome, result.payable_cents) == (Outcome.ESCALATE, 0)
+        assert result.review_reasons == (ReviewReason.UNEXPLAINED_CONTENT,)
+        assert (result.findings[-1].line, result.findings[-1].summary) == (9, "Line 9 shows €900.00.")
+
+    def test_what_the_reader_could_not_confirm_is_not_the_members_fault(self) -> None:
+        result = assess(facts(line(Category.CONSULTATION, 4500), unread=("total_cents",)))
+        assert (result.outcome, result.payable_cents) == (Outcome.ESCALATE, 0)
+        assert result.review_reasons == (ReviewReason.UNVERIFIED_EXTRACTION,)
+
+    def test_two_lines_for_one_date_may_be_one_visit_until_a_person_says_otherwise(self) -> None:
+        visits = line(Category.CONSULTATION, 5000), line(Category.CONSULTATION, 5000)
+        asked = assess(facts(*visits))
+        assert asked.outcome is Outcome.ESCALATE
+        assert assess(facts(*visits, confirmed=(asked.findings[-1].summary,))).payable_cents == 10_000
+
+    def test_a_person_accepts_only_the_findings_that_were_shown(self) -> None:
+        found = tuple(Leftover(summary=f"Line {n} is odd.") for n in range(11))
+        visit = line(Category.CONSULTATION, 4500)
+
+        def asked(confirmed: tuple[str, ...], leftovers: tuple[Leftover, ...] = found) -> tuple[str, ...]:
+            findings = assess(facts(visit, unexplained=leftovers, confirmed=confirmed)).findings
+            return tuple(f.summary for f in findings if f.status == "attention")
+
+        first = asked(())
+        assert first == (*(one.summary for one in found[:8]), "There are 3 more.")
+        then = asked(first)
+        assert then == tuple(one.summary for one in found[8:])
+        assert asked(first + then) == ()
+        paid = Leftover(summary="CLM-1 already paid this provider for the same day.")
+        assert asked(first + then, (paid, *found)) == (paid.summary,)
+
+    @pytest.mark.parametrize("filler", ["pending", "none", "N/A"])
+    def test_a_word_is_not_a_registration_number(self, filler: str) -> None:
+        result = assess(facts(line(Category.CONSULTATION, 4500), invoice={"provider_registration": filler}))
+        assert result.outcome is Outcome.REQUEST_INFORMATION
+        assert "registration number" in result.findings[0].summary
+
+    def test_a_prescription_that_nobody_read_is_said_to_be_unread(self) -> None:
+        result = assess(facts(line(Category.OPTICAL, 9000), has_prescription=True))
+        assert "Nobody has read it" in " ".join(f.summary for f in result.findings)
 
     def test_an_unrecognised_treatment_goes_to_a_person_not_to_a_refusal(self) -> None:
         assert assess(facts(line(Category.UNKNOWN, 6000))).outcome is Outcome.ESCALATE

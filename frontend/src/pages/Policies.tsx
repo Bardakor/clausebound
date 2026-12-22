@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import type { Schemas } from '@/api/client'
 import { policies } from '@/api/queries'
+import { Choice, Choices } from '@/components/Choice'
 import { Page } from '@/components/Page'
 import { Loaded } from '@/components/States'
 import { count, day, euros } from '@/lib/format'
@@ -15,6 +16,7 @@ export function Component() {
   return (
     <Page
       title="Policies"
+      path="/policies"
       lead="Each clause is written twice: as text for people, and as values for the rules. The date of care decides which version applies, so an old claim keeps its old terms."
     >
       <Loaded query={query} what="the policies">
@@ -41,26 +43,23 @@ function Policies({ all }: { all: Policy[] }) {
   )
   return (
     <>
-      <fieldset className="flex flex-wrap gap-1">
-        <legend className="sr-only">Policy version</legend>
+      <Choices legend="Policy version">
         {all.map((p) => (
-          <button
+          <Choice
             key={id(p)}
-            type="button"
-            aria-pressed={p === policy}
-            onClick={() => void navigate(`/policies/${id(p)}`, { preventScrollReset: true })}
-            className="min-h-11 rounded-control px-3 text-sm text-print-soft hover:bg-well aria-pressed:bg-print aria-pressed:font-semibold aria-pressed:text-desk"
+            chosen={p === policy}
+            onChoose={() => void navigate(`/policies/${id(p)}`, { preventScrollReset: true })}
           >
             {p.name.replace('Meridian ', '')} {p.version}
-          </button>
+          </Choice>
         ))}
-      </fieldset>
+      </Choices>
       <p className="mt-4 text-sm text-print-soft">
         {policy.name} {policy.version}, for care from {day(policy.effective_from)}
         {policy.effective_to ? ` to ${day(policy.effective_to)}` : ''}. An invented insurer and an invented
         contract.
       </p>
-      <ol className="mt-6 divide-y divide-line border-y border-line">
+      <ol className="mt-6 divide-y divide-line rounded-sheet bg-sheet ring-1 ring-line">
         {policy.clauses.map((clause) => {
           const before = previous?.clauses.find((c) => c.ref === clause.ref)
           const changed = previous && before?.text !== clause.text
@@ -68,14 +67,14 @@ function Policies({ all }: { all: Policy[] }) {
             <li
               key={clause.ref}
               id={clause.ref}
-              className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[3rem_minmax(0,1fr)_16rem]"
+              className="grid gap-x-8 gap-y-2 px-4 py-5 sm:px-6 md:grid-cols-[2.5rem_minmax(0,1fr)_15rem]"
             >
-              <span className="font-display text-lg leading-6 font-bold">§{clause.ref}</span>
+              <span className="text-print-soft">§{clause.ref}</span>
               <div className="max-w-prose">
-                <h2 className="font-semibold">
+                <h2 className="font-medium">
                   <span className={clause.ref === target ? 'marked' : ''}>{clause.title}</span>
                 </h2>
-                <p className="mt-1">{clause.text}</p>
+                <p className="mt-1 text-sm">{clause.text}</p>
                 {changed && (
                   <p className="mt-2 text-sm text-print-soft">
                     {before

@@ -1,41 +1,41 @@
-/** The contract between the model, the code and the person. Empty means: has no say. */
+/** The contract between the AI, the code and the person. Empty means: has no say. */
 const ROWS = [
   [
     'Read the invoice',
-    'Proposes each value, with the line it read it from',
+    'Suggests each value, and the line it comes from',
     'Drops a value that is not on that line',
     'Can correct any value',
   ],
   [
-    'Gather the facts',
-    'Chooses what to look up, six times at most',
-    'Always adds past payments and attachments',
+    'Look things up',
+    'May search the policy, six times at most',
+    'Always checks the policy, past payments and attachments',
     null,
   ],
   [
     'Match a benefit',
-    'Proposes one benefit for each item',
-    'Compares it with the wording of the policy',
+    'Suggests one benefit for each treatment',
+    'Compares it with the policy’s wording',
     'Chooses when two benefits fit',
   ],
-  ['Set the amount', null, 'Applies the policy, to the cent', null],
+  ['Set the amount', null, 'Applies the policy, to the cent', 'Can sign another, with a reason'],
   [
-    'Write the summary',
-    'Writes it',
-    'Rejects it if it names an amount or a clause the rules did not produce',
+    'Give the reasons',
+    'Writes them',
+    'Rejects them if they name an amount or a clause the rules did not produce',
     null,
   ],
-  ['Sign', null, 'Works the amount out again first', 'Signs, changes the amount or refuses'],
+  ['Sign', null, 'Works the amount out again first', 'Signs or refuses'],
 ] as const
 
-const WHO = ['Model', 'Code', 'Person'] as const
+const WHO = ['AI', 'Code', 'Person'] as const
 
 export function WhoDoesWhat() {
   return (
     <table className="w-full text-left max-md:block">
-      <caption className="sr-only">What the model, the code and the person may do at each step</caption>
+      <caption className="sr-only">What the AI, the code and the person may do at each step</caption>
       <thead className="max-md:sr-only">
-        <tr className="[&>th]:pr-8 [&>th]:pb-3 [&>th]:text-lg [&>th]:font-bold">
+        <tr className="[&>th]:pb-3 [&>th]:text-lg [&>th]:font-medium [&>th+th]:pl-6">
           <th scope="col">
             <span className="sr-only">Step</span>
           </th>
@@ -49,12 +49,12 @@ export function WhoDoesWhat() {
       <tbody className="max-md:block">
         {ROWS.map(([step, ...cells]) => (
           <tr key={step} className="border-t border-line align-top max-md:block max-md:py-4">
-            <th scope="row" className="py-4 pr-8 font-semibold max-md:block max-md:py-0 md:w-44">
+            <th scope="row" className="py-4 font-medium max-md:block max-md:py-0 md:w-1/4">
               {step}
             </th>
             {cells.map((cell, i) => (
-              <td key={WHO[i]} className="py-4 pr-8 max-md:mt-1.5 max-md:block max-md:p-0 md:w-1/4">
-                <span aria-hidden className={`font-semibold md:hidden ${i === 2 ? 'text-ink' : ''}`}>
+              <td key={WHO[i]} className="py-4 pl-6 max-md:mt-1.5 max-md:block max-md:p-0 md:w-1/4">
+                <span aria-hidden className={`font-medium md:hidden ${i === 2 ? 'text-ink' : ''}`}>
                   {WHO[i]}:{' '}
                 </span>
                 {cell ?? <span className="text-print-faint">No say</span>}

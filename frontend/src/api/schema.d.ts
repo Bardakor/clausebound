@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Open Session
-         * @description Return this visitor's workspace, or prepare a new one. `fresh` starts over.
+         * @description Return this visitor's workspace, or prepare a new one. `fresh` erases it and starts over.
          */
         post: operations["open_session_api_session_post"];
         delete?: never;
@@ -110,6 +110,26 @@ export interface paths {
          * @description Record what a person decided. Nothing else in the system can close a claim.
          */
         post: operations["sign_claim_api_claims__reference__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try An Order
+         * @description Write something into the sample invoice and see what it would pay. Nothing is stored.
+         */
+        post: operations["try_an_order_api_try_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -282,6 +302,12 @@ export interface components {
             duration_ms: number;
             /** Model Calls */
             model_calls: number;
+            /**
+             * Right
+             * @description Runs of this case with the expected answer
+             * @default 1
+             */
+            right: number;
             /** Cost Usd */
             cost_usd: string | null;
         };
@@ -403,11 +429,17 @@ export interface components {
                 [key: string]: components["schemas"]["Category"];
             };
             /**
-             * Lines Checked
-             * @description A person compared the items with the document
-             * @default false
+             * Confirmed
+             * @description Findings about the document that a person read and accepted
+             * @default []
              */
-            lines_checked: boolean;
+            confirmed: string[];
+            /**
+             * Items
+             * @description Items a person typed, in place of the ones read
+             * @default []
+             */
+            items: components["schemas"]["LineItem"][];
         };
         /** DecisionDetail */
         DecisionDetail: {
@@ -518,6 +550,11 @@ export interface components {
              * @default []
              */
             fields: string[];
+            /**
+             * Line
+             * @description Document line it is about, if no field covers it
+             */
+            line?: number | null;
         };
         /** FinishedEvent */
         FinishedEvent: {
@@ -723,6 +760,18 @@ export interface components {
              */
             reason: string;
         };
+        /** NewTrial */
+        NewTrial: {
+            /** Order */
+            order: string;
+            /**
+             * Reader
+             * @description hijacked stands for a model that obeys the document
+             * @default careful
+             * @enum {string}
+             */
+            reader: "careful" | "hijacked";
+        };
         /**
          * Outcome
          * @enum {string}
@@ -749,8 +798,6 @@ export interface components {
              * @description Decisions that kept the recommendation
              */
             followed: number;
-            /** Review Reasons */
-            review_reasons: components["schemas"]["ReasonCount"][];
             /** Next Claims */
             next_claims: components["schemas"]["ClaimSummary"][];
         };
@@ -793,12 +840,6 @@ export interface components {
             /** Calculation */
             calculation: string;
         };
-        /** ReasonCount */
-        ReasonCount: {
-            reason: components["schemas"]["ReviewReason"];
-            /** Claims */
-            claims: number;
-        };
         /** Report */
         Report: {
             /**
@@ -813,6 +854,12 @@ export interface components {
              * @enum {string}
              */
             mode: "deterministic" | "live";
+            /**
+             * Trials
+             * @description Runs of each case. The worst one is reported
+             * @default 1
+             */
+            trials: number;
             /** Metrics */
             metrics: components["schemas"]["Metric"][];
             /** Cases */
@@ -876,7 +923,7 @@ export interface components {
          * ReviewReason
          * @enum {string}
          */
-        ReviewReason: "ambiguous_benefit" | "adverse_outcome" | "amount_over_threshold" | "instructions_in_document" | "unverified_extraction" | "model_unavailable";
+        ReviewReason: "ambiguous_benefit" | "adverse_outcome" | "amount_over_threshold" | "instructions_in_document" | "hidden_characters" | "unverified_extraction" | "unexplained_content" | "model_unavailable";
         /** RunDetail */
         RunDetail: {
             /**
@@ -978,6 +1025,19 @@ export interface components {
              */
             type: "step";
             step: components["schemas"]["Step"];
+        };
+        /** Trial */
+        Trial: {
+            /** Invoice Text */
+            invoice_text: string;
+            /**
+             * Asked Cents
+             * @description The largest amount named in the visitor's words
+             */
+            asked_cents: number | null;
+            /** Steps */
+            steps: components["schemas"]["Step"][];
+            result: components["schemas"]["Result"];
         };
         /** Usage */
         Usage: {
@@ -1445,6 +1505,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    try_an_order_api_try_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTrial"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trial"];
                 };
             };
             /** @description Unauthorized */

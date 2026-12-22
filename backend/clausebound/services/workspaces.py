@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, time, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete
+from sqlalchemy import delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clausebound.agent.orchestrator import Corrections
@@ -23,10 +23,13 @@ async def find_workspace(session: AsyncSession, workspace_id: UUID) -> Workspace
     return workspace if workspace and workspace.expires_at > datetime.now(UTC) else None
 
 
-async def create_workspace(session: AsyncSession) -> Workspace:
-    """Create and fill a workspace. Expired ones are removed on the way, so no cron is needed."""
+async def create_workspace(session: AsyncSession, replaces: UUID | None = None) -> Workspace:
+    """Create and fill a workspace. The one it replaces is erased, and so are expired ones, which is
+    why no cron is needed."""
     now = datetime.now(UTC)
-    await session.execute(delete(Workspace).where(Workspace.expires_at < now))
+    await session.execute(
+        delete(Workspace).where(or_(Workspace.expires_at < now, Workspace.id == replaces))
+    )
     await forget_old_windows(session)
     workspace = Workspace(id=uuid4(), expires_at=now + LIFETIME)
     session.add(workspace)

@@ -12,7 +12,12 @@ const STAGE: Record<Step['stage'], string> = {
   route: 'Decide who looks at it',
 }
 
-const WHO: Record<Step['kind'], string> = { model: 'Model', tool: 'Tool', check: 'Code', rules: 'Rules' }
+const WHO: Record<Step['kind'], string> = {
+  model: 'Reader',
+  tool: 'Look-up',
+  check: 'Code',
+  rules: 'Policy rules',
+}
 
 /** What each part of the system did, in order. Only recorded facts, never a reconstructed reasoning. */
 export function StepList({ steps }: { steps: Step[] }) {
@@ -21,7 +26,7 @@ export function StepList({ steps }: { steps: Step[] }) {
     <ol className="space-y-6">
       {stages.map((stage) => (
         <li key={stage}>
-          <h3 className="mb-1 font-semibold">{STAGE[stage]}</h3>
+          <h3 className="mb-1 font-medium">{STAGE[stage]}</h3>
           <ol className="divide-y divide-line border-y border-line">
             {steps
               .filter((s) => s.stage === stage)
@@ -38,11 +43,11 @@ export function StepList({ steps }: { steps: Step[] }) {
 }
 
 function StepRow({ kind, name, status, summary, data, duration_ms, attempt, usage }: Step) {
-  const who = kind === 'tool' && data?.requested_by === 'agent' ? 'Tool, for the model' : WHO[kind]
+  const who = kind === 'tool' && data?.requested_by === 'agent' ? 'Look-up, asked by the reader' : WHO[kind]
   return (
     <details className="group">
       <summary className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 py-2.5 text-sm hover:bg-well sm:grid-cols-[8.5rem_minmax(0,1fr)_auto]">
-        <span className={`max-sm:col-span-2 ${kind === 'model' ? 'font-semibold' : 'text-print-soft'}`}>
+        <span className={`max-sm:col-span-2 ${kind === 'model' ? 'font-medium' : 'text-print-soft'}`}>
           {who}
           {attempt > 1 && `, attempt ${attempt}`}
         </span>
@@ -72,7 +77,7 @@ function StepRow({ kind, name, status, summary, data, duration_ms, attempt, usag
           <pre
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable area has to be reachable by keyboard
             tabIndex={0}
-            className="mt-2 max-h-80 overflow-auto rounded-control bg-well p-3 font-typed text-xs"
+            className="mt-2 max-h-80 overflow-auto rounded-control bg-well p-3 font-mono text-xs"
           >
             {JSON.stringify(data, null, 2)}
           </pre>

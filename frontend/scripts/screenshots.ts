@@ -21,7 +21,8 @@ const settle = async (page: Page, path: string) => {
   await page.evaluate(() => document.fonts.ready)
 }
 
-const social = await open(1200, 630, 1)
+// 1200 x 630 pixels, drawn from a wider page so that the whole first screen fits.
+const social = await open(1600, 840, 0.75)
 await settle(social, '/')
 await social.screenshot({ path: 'public/og.png' })
 
@@ -33,6 +34,7 @@ await settle(page, '/claims/CLM-2048')
 await page.getByRole('button', { name: 'Analyse this claim' }).click()
 await page.getByRole('heading', { name: /Pay €96/ }).waitFor()
 await page.waitForTimeout(300)
+await page.evaluate(() => window.scrollTo(0, 0))
 await page.screenshot({ path: `${docs}/attack.png` })
 
 await settle(page, '/claims/CLM-2047')

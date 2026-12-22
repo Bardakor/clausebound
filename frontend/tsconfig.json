@@ -8,7 +8,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@/*": ["./src/*"],
-      "@report": ["../backend/clausebound/data/evaluation/deterministic.json"]
+      "@reports/*": ["../backend/clausebound/data/evaluation/*"]
     },
     "resolveJsonModule": true,
     "strict": true,

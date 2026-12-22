@@ -7,8 +7,9 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from clausebound.agent.orchestrator import Result
+from clausebound.agent.orchestrator import Corrections, Result
 from clausebound.db import Claim, Decision, Payment, Run
+from clausebound.domain.documents import unexplained
 from clausebound.domain.policy import get_policy
 from clausebound.domain.rules import Facts, assess, euros
 from clausebound.domain.samples import members
@@ -75,7 +76,7 @@ def record(
     result = Result.model_validate(run.result)
     if result.assessment is None or result.invoice is None:
         raise ServiceError(409, "no_recommendation", "Nothing was assessed. Run the analysis again.")
-    _check_still_true(claim, result, ledger)
+    _check_still_true(claim, run, result, ledger)
 
     paid, status = _settle(result, action, amount_cents, reason)
     claim.decision = Decision(
@@ -89,7 +90,7 @@ def _settle(result: Result, action: Action, amount_cents: int | None, reason: st
     assert result.assessment is not None  # noqa: S101 - checked by record
     outcome, billed = result.assessment.outcome, result.assessment.billed_cents
     if action != "refuse" and outcome is Outcome.ESCALATE:
-        raise ServiceError(422, "benefit_not_chosen", "Choose which benefit applies first.")
+        raise ServiceError(422, "benefit_not_chosen", "This claim has an open question. Answer it first.")
     if action == "accept":
         if outcome is Outcome.REQUEST_INFORMATION:
             return 0, "waiting"
@@ -106,10 +107,14 @@ def _settle(result: Result, action: Action, amount_cents: int | None, reason: st
     return amount_cents, "paid"
 
 
-def _check_still_true(claim: Claim, result: Result, ledger: tuple[LedgerEntry, ...]) -> None:
-    """Assess again with today's history. Another claim may have used the yearly limit since."""
+def _check_still_true(claim: Claim, run: Run, result: Result, ledger: tuple[LedgerEntry, ...]) -> None:
+    """Assess again with today's history. Another claim may have used the yearly limit since, or
+    paid the same visit."""
     assert result.assessment is not None  # noqa: S101
     assert result.invoice is not None  # noqa: S101
+    assert result.extraction is not None  # noqa: S101
+    if result.assessment.outcome is Outcome.ESCALATE:
+        return  # It can only be refused, and that pays nothing whatever the history says.
     current = assess(
         Facts(
             member=members()[claim.member_id],
@@ -117,6 +122,8 @@ def _check_still_true(claim: Claim, result: Result, ledger: tuple[LedgerEntry, .
             invoice=result.invoice,
             submitted_on=claim.submitted_on,
             has_prescription="prescription" in claim.attachments,
+            unexplained=tuple(unexplained(claim.invoice_text, result.extraction, ledger)),
+            confirmed=Corrections.model_validate(run.corrections).confirmed,
             ledger=ledger,
         )
     )

@@ -66,6 +66,10 @@ class ProviderUnavailableError(Exception):
     """The provider could not be reached or refused the call. Worth retrying."""
 
 
+class RequestRejectedError(ProviderUnavailableError):
+    """The provider refused the request itself. Sending it again changes nothing."""
+
+
 class ProviderOutputError(Exception):
     """The provider answered, but not with something that fits the schema."""
 

@@ -230,7 +230,7 @@
     "reference": "CLM-2049",
     "member_id": "M-1002",
     "submitted_on": "2026-12-07",
-    "title": "Provider outage during analysis",
+    "title": "The AI stops answering during the analysis",
     "state": "new",
     "attachments": [],
     "simulated_outage": true,

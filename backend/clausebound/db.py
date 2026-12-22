@@ -142,7 +142,7 @@ def engine() -> AsyncEngine:
         pool_recycle=300,
         hide_parameters=True,  # Keeps invoices out of error logs.
         # Hosted Postgres sits behind a transaction pooler, which cannot keep prepared statements.
-        connect_args={"prepare_threshold": None},
+        connect_args={"prepare_threshold": None, "connect_timeout": 10},
     )
 
 
